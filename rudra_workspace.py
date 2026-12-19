@@ -5,6 +5,7 @@ import base64
 import io
 import json
 import stat
+import signal
 import zipfile
 import os
 import re
@@ -51,6 +52,18 @@ class WorkspaceHub:
         self.stop = threading.Event()
         self.worker = os.environ.get("RUDRA_CODEX_BIN") or shutil.which("codex")
         self.enabled = worker_enabled
+        self.slots = int(os.environ.get("RUDRA_WORKSPACE_SLOTS", "2")) if worker_enabled else 1
+        if not 1 <= self.slots <= 8:
+            raise ValueError("RUDRA_WORKSPACE_SLOTS must be between 1 and 8.")
+        # Only the owning Linux service can recover abandoned jobs on startup.
+        if os.name == "posix":
+            import fcntl
+            self._lock_file = (data_dir / "workspace.lock").open("a")
+            try:
+                fcntl.flock(self._lock_file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError as exc:
+                self._lock_file.close()
+                raise RuntimeError("Another hub is using this workspace directory.") from exc
         with self.connect() as db:
             db.executescript("""
                 CREATE TABLE IF NOT EXISTS workspaces (
@@ -62,13 +75,21 @@ class WorkspaceHub:
                     prompt TEXT NOT NULL, status TEXT NOT NULL, result TEXT NOT NULL,
                     kind TEXT NOT NULL
                 );
+                CREATE INDEX IF NOT EXISTS run_queue ON runs(status, workspace);
+                CREATE UNIQUE INDEX IF NOT EXISTS active_workspace ON runs(workspace)
+                    WHERE status='running';
+                CREATE TABLE IF NOT EXISTS retries (
+                    original TEXT PRIMARY KEY REFERENCES runs(id),
+                    replacement TEXT UNIQUE NOT NULL REFERENCES runs(id)
+                );
                 CREATE TABLE IF NOT EXISTS handoffs (
                     run TEXT PRIMARY KEY REFERENCES runs(id),
                     predecessor TEXT REFERENCES runs(id)
                 );
             """)
             db.execute("UPDATE runs SET status='interrupted', result='Worker stopped. Review the workspace before continuing.' WHERE status='running'")
-        threading.Thread(target=self.loop, daemon=True).start()
+        for slot in range(self.slots):
+            threading.Thread(target=self.loop, name=f"workspace-{slot}", daemon=True).start()
 
     @contextmanager
     def connect(self):
@@ -80,9 +101,11 @@ class WorkspaceHub:
     def snapshot(self):
         with self.connect() as db:
             return {
+                "slots": self.slots,
+                "active": db.execute("SELECT COUNT(*) FROM runs WHERE status='running'").fetchone()[0],
                 "worker_ready": bool(self.enabled and self.worker),
                 "workspaces": [dict(row) for row in db.execute("SELECT id, name, repo FROM workspaces ORDER BY rowid DESC")],
-                "runs": [dict(row) for row in db.execute("SELECT * FROM runs ORDER BY rowid DESC LIMIT 100")],
+                "runs": [dict(row) for row in db.execute("SELECT r.*, t.replacement FROM runs r LEFT JOIN retries t ON t.original=r.id ORDER BY r.rowid DESC LIMIT 100")],
             }
 
     def create(self, body):
@@ -193,6 +216,41 @@ class WorkspaceHub:
                 raise ValueError("Choose a supported team.")
         return rid
 
+    def retry(self, run_id):
+        """Queue a fresh attempt and its unfinished successors, preserving prior results."""
+        if not self.enabled or not self.worker:
+            raise ValueError("The VPS coding worker is unavailable.")
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            existing = db.execute("SELECT replacement FROM retries WHERE original=?", (run_id,)).fetchone()
+            if existing:
+                return existing["replacement"]
+            stages = db.execute("""
+                WITH RECURSIVE remaining(id, depth) AS (
+                    SELECT id, 0 FROM runs WHERE id=? AND kind='task'
+                        AND status IN ('error','interrupted')
+                    UNION ALL
+                    SELECT h.run, depth+1 FROM remaining JOIN handoffs h ON h.predecessor=remaining.id
+                )
+                SELECT r.* FROM remaining JOIN runs r ON r.id=remaining.id ORDER BY depth
+            """, (run_id,)).fetchall()
+            if not stages:
+                raise ValueError("Choose a failed or interrupted task.")
+            wid = stages[0]["workspace"]
+            if db.execute("SELECT 1 FROM runs WHERE workspace=? AND status IN ('queued','running')",
+                          (wid,)).fetchone():
+                raise ValueError("Wait for this workspace to finish before retrying.")
+            previous = None
+            first = uuid.uuid4().hex
+            for stage in stages:
+                rid = uuid.uuid4().hex if previous else first
+                db.execute("INSERT INTO runs VALUES (?,?,?,?,'','task')",
+                           (rid, wid, stage["prompt"], "waiting" if previous else "queued"))
+                db.execute("INSERT INTO handoffs VALUES (?,?)", (rid, previous))
+                previous = rid
+            db.execute("INSERT INTO retries VALUES (?,?)", (run_id, first))
+            return first
+
     def claim(self):
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -205,7 +263,12 @@ class WorkspaceHub:
             db.execute("""UPDATE runs SET status='queued' WHERE status='waiting'
                 AND id IN (SELECT h.run FROM handoffs h JOIN runs r ON r.id=h.predecessor
                            WHERE r.status='done')""")
-            row = db.execute("SELECT * FROM runs WHERE status='queued' ORDER BY rowid LIMIT 1").fetchone()
+            row = db.execute("""
+                SELECT q.* FROM runs q WHERE q.status='queued'
+                AND NOT EXISTS (SELECT 1 FROM runs active
+                                WHERE active.workspace=q.workspace AND active.status='running')
+                ORDER BY q.rowid LIMIT 1
+            """).fetchone()
             if row:
                 db.execute("UPDATE runs SET status='running' WHERE id=?", (row["id"],))
             return row
@@ -260,12 +323,24 @@ class WorkspaceHub:
         answer = self.root / (run["id"] + ".answer")
         try:
             with output.open("w+b") as log:
-                job = subprocess.run(
+                with subprocess.Popen(
                     [self.worker, "-a", "never", "exec", "--sandbox", "workspace-write",
                      "--skip-git-repo-check", "--output-last-message", str(answer), "-"],
-                    cwd=directory, env=env, input=prompt.encode(), stdout=log,
-                    stderr=subprocess.STDOUT, timeout=3600,
-                )
+                    cwd=directory, env=env, stdin=subprocess.PIPE, stdout=log,
+                    stderr=subprocess.STDOUT, start_new_session=os.name == "posix",
+                ) as job:
+                    try:
+                        job.communicate(prompt.encode(), timeout=3600)
+                    except subprocess.TimeoutExpired:
+                        if os.name == "posix":
+                            try:
+                                os.killpg(job.pid, signal.SIGKILL)
+                            except ProcessLookupError:
+                                pass
+                        else:
+                            job.kill()
+                        job.wait()
+                        raise
                 if job.returncode == 0 and answer.is_file():
                     return "done", answer.read_text(encoding="utf-8", errors="replace")[-12000:]
                 log.seek(max(0, log.tell() - 12000))

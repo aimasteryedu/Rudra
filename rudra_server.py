@@ -3242,10 +3242,12 @@ def create_server(engine: RudraEngine, token: str, bind_host: str = "127.0.0.1",
                 return
             try:
                 body = self._read_json(12 * 1024 * 1024) if path == "/rudra/api/workspaces" else self._read_json()
-                if path in ("/rudra/api/workspaces", "/rudra/api/workspaces/run"):
+                if path in ("/rudra/api/workspaces", "/rudra/api/workspaces/run", "/rudra/api/workspaces/retry"):
                     try:
                         if path.endswith("workspaces"):
                             item = workspace.create(body)
+                        elif path.endswith("/retry"):
+                            item = workspace.retry(str(body.get("id", "")))
                         else:
                             interval = int(str(body.get("interval", 0)))
                             if interval not in (0, 3600, 86400, 604800):

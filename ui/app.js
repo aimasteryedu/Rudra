@@ -318,7 +318,9 @@
     const expanded = new Set(Array.from(container.querySelectorAll('details[open]'), el => el.dataset.runId));
     const markup = runs.map(run => `<details data-run-id="${esc(run.id)}" ${expanded.has(run.id) ? 'open' : ''}>
       <summary><span class="chip ${run.status === 'done' ? 'mint' : 'gold'}">${esc(run.status)}</span> ${esc(run.workspaceName ? run.workspaceName + ' · ' : '')}${esc(run.prompt)}</summary>
-      <pre>${esc(run.result || '')}</pre></details>`).join('');
+      <pre>${esc(run.result || '')}</pre>
+      ${run.kind === 'task' && !run.replacement && ['error', 'interrupted'].includes(run.status)
+        ? '<button class="btn" type="button" data-retry>Retry from this stage</button>' : ''}</details>`).join('');
     container.innerHTML = runs.length ? (heading ? `<h3>${esc(heading)}</h3>` : '') + markup : '';
   }
 
@@ -329,7 +331,7 @@
       const current = select.value;
       select.innerHTML = cloud.workspaces.map(w => `<option value="${esc(w.id)}">${esc(w.name)}</option>`).join('');
       if (cloud.workspaces.some(w => w.id === current)) select.value = current;
-      $('cloud-worker').textContent = cloud.worker_ready ? 'VPS worker ready' : 'VPS worker unavailable';
+      $('cloud-worker').textContent = cloud.worker_ready ? `${cloud.active} of ${cloud.slots} workspace slots active` : 'VPS worker unavailable';
       $('cloud-submit').disabled = !cloud.worker_ready || !cloud.workspaces.length;
       const names = new Map(cloud.workspaces.map(w => [w.id, w.name]));
       renderRuns($('cloud-runs'), cloud.runs.map(run => ({ ...run, workspaceName: names.get(run.workspace) })));
@@ -339,6 +341,20 @@
   }
 
   function wireCloud() {
+    $('cloud-runs').addEventListener('click', async event => {
+      const button = event.target.closest('[data-retry]');
+      if (!button || !confirm('Repeat this stage and its remaining steps using current files? Review any partial changes first.')) return;
+      button.disabled = true;
+      try {
+        await api('/rudra/api/workspaces/retry', {
+          method: 'POST', body: { id: button.closest('details').dataset.runId },
+        });
+        await refreshCloud();
+      } catch (error) {
+        button.disabled = false;
+        toast(error.message, 'err');
+      }
+    });
     $('hub-login').addEventListener('cancel', event => event.preventDefault());
     $('hub-login-form').addEventListener('submit', async event => {
       event.preventDefault();
