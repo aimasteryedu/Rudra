@@ -1,14 +1,24 @@
 # RUDRA-AI
 
-[Download the Windows, Android and Linux release candidate](https://github.com/aimasteryedu/Rudra/releases/tag/v1.0.0-rc.1)
+[Download the Windows, Android and Linux release candidate](https://github.com/aimasteryedu/Rudra/releases/tag/v1.0.0-rc.2)
 
 | Platform | Getting started |
 | --- | --- |
-| Windows x64 | Extract the ZIP and open Rudra-AI.exe. The executable is self-signed. Install the Freefall core and local globe through the source setup below for desktop automation and map features. |
+| Windows x64 | Run Rudra-AI-Setup-x64.exe. Setup installs prerequisites and builds the globe. Select Launch on the final page. |
 | Android 8+ | Install the signed APK, enter your own HTTPS hub origin and tap Connect. Sign in on the hub page. The app stores the origin locally. |
 | Linux VPS | Extract the tarball and run the native Linux setup below. The package includes a systemd unit and environment template. |
 
 The Android app is a WebView client. For workspace ZIP uploads and downloads, use your browser. The release candidate has been checked for APK signature integrity and Windows and Linux server startup. Device testing is pending.
+
+## Windows setup
+
+Use Windows 11 x64 with App Installer (winget) and internet access. Setup checks Python, Git, Node.js, WebView2 and the Freefall core. It installs the app under `%LOCALAPPDATA%\Programs\RudraAI` and creates **RUDRA-AI Desktop** shortcuts. Allow time for the globe build. If installation fails, see `setup.log` in that folder. Close the app before upgrading or uninstalling. Windows Settings → Apps → Installed apps removes the app. User data and shared dependencies are kept.
+
+## Scheduled teams
+
+In Hub → Cloud Workspaces, import a project, choose a team and select Run once, Hourly, Daily or Weekly. Recurring jobs start immediately. Use the schedule list to pause, resume or delete future runs. A busy workspace skips the repeat. A failed stage blocks downstream stages of that run.
+
+The Linux worker uses separate, sequential Codex CLI invocations in the same project. Coding runs planning, implementation and review. Business runs analysis, preparation of local files and audit. Each stage receives the recent successful workspace results. These are instructions for a shared worker with workspace-write permissions. External delivery, CRM connections and live business transactions require separate integrations. Repeating work requires the configured hub and worker to stay online. Each stage can consume model quota.
 
 ## Clone
 

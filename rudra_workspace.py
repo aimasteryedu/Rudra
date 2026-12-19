@@ -17,6 +17,19 @@ from contextlib import closing, contextmanager
 from pathlib import Path, PurePosixPath
 
 
+TEAMS = {
+    "coding": [
+        ("Planner", "Inspect requirements and code. Return a scoped plan without editing files."),
+        ("Developer", "Implement the requested changes and run relevant checks."),
+        ("Reviewer", "Review the changes, run checks, fix regressions, and report remaining risks."),
+    ],
+    "business": [
+        ("Analyst", "Inspect workspace data and identify assumptions and missing inputs."),
+        ("Operator", "Prepare the requested reports, workflows or drafts as workspace files."),
+        ("Auditor", "Cross-check outputs against source data. Correct errors and list any gaps."),
+    ],
+}
+
 MAX_ARCHIVE_BYTES = 8 * 1024 * 1024
 MAX_PROJECT_BYTES = 32 * 1024 * 1024
 MAX_FILES = 3000
@@ -48,6 +61,10 @@ class WorkspaceHub:
                     id TEXT PRIMARY KEY, workspace TEXT NOT NULL REFERENCES workspaces,
                     prompt TEXT NOT NULL, status TEXT NOT NULL, result TEXT NOT NULL,
                     kind TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS handoffs (
+                    run TEXT PRIMARY KEY REFERENCES runs(id),
+                    predecessor TEXT REFERENCES runs(id)
                 );
             """)
             db.execute("UPDATE runs SET status='interrupted', result='Worker stopped. Review the workspace before continuing.' WHERE status='running'")
@@ -143,7 +160,7 @@ class WorkspaceHub:
                     bundle.write(item, item.relative_to(directory).as_posix())
         return archive.getvalue()
 
-    def run(self, body):
+    def run(self, body, scheduled=False):
         wid, prompt = str(body.get("workspace", "")), str(body.get("prompt", "")).strip()
         if not self.enabled or not self.worker:
             raise ValueError("The VPS coding worker is unavailable.")
@@ -155,12 +172,39 @@ class WorkspaceHub:
             status = db.execute("SELECT status FROM runs WHERE workspace=? AND kind='import'", (wid,)).fetchone()
             if not status or status["status"] != "done":
                 raise ValueError("Select a successfully imported workspace.")
-            db.execute("INSERT INTO runs VALUES (?,?,?,'queued','','task')", (rid, wid, prompt))
+            if scheduled and db.execute(
+                "SELECT 1 FROM runs WHERE workspace=? AND status IN ('queued','running','waiting')",
+                (wid,),
+            ).fetchone():
+                raise ValueError("Skipped while workspace busy")
+            team = body.get("team", "solo")
+            if team == "solo":
+                db.execute("INSERT INTO runs VALUES (?,?,?,'queued','','task')", (rid, wid, prompt))
+            elif isinstance(team, str) and team in TEAMS:
+                previous = None
+                for role, instruction in TEAMS[team]:
+                    stage = uuid.uuid4().hex if previous else rid
+                    task = f"[{role}] {instruction}\nTeam objective: {prompt}"
+                    db.execute("INSERT INTO runs VALUES (?,?,?,?,'','task')",
+                               (stage, wid, task, "waiting" if previous else "queued"))
+                    db.execute("INSERT INTO handoffs VALUES (?,?)", (stage, previous))
+                    previous = stage
+            else:
+                raise ValueError("Choose a supported team.")
         return rid
 
     def claim(self):
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
+            # Recover dependent stages after a shutdown or a failed predecessor.
+            db.execute("""WITH RECURSIVE blocked(id) AS (
+                SELECT id FROM runs WHERE status IN ('interrupted','error','blocked')
+                UNION SELECT h.run FROM handoffs h JOIN blocked b ON h.predecessor=b.id
+            ) UPDATE runs SET status='blocked', result='Previous stage failed. Review before retrying.'
+              WHERE status='waiting' AND id IN (SELECT id FROM blocked)""")
+            db.execute("""UPDATE runs SET status='queued' WHERE status='waiting'
+                AND id IN (SELECT h.run FROM handoffs h JOIN runs r ON r.id=h.predecessor
+                           WHERE r.status='done')""")
             row = db.execute("SELECT * FROM runs WHERE status='queued' ORDER BY rowid LIMIT 1").fetchone()
             if row:
                 db.execute("UPDATE runs SET status='running' WHERE id=?", (row["id"],))
@@ -170,7 +214,7 @@ class WorkspaceHub:
         with self.connect() as db:
             workspace = db.execute("SELECT * FROM workspaces WHERE id=?", (run["workspace"],)).fetchone()
             previous = db.execute(
-                """SELECT prompt, status, result FROM runs WHERE workspace=? AND kind='task'
+                """SELECT prompt, status, result FROM runs WHERE workspace=? AND kind='task' AND status='done'
                    AND rowid < (SELECT rowid FROM runs WHERE id=?) ORDER BY rowid DESC LIMIT 5""",
                 (run["workspace"], run["id"]),
             ).fetchall()
@@ -213,18 +257,22 @@ class WorkspaceHub:
         allow = {"HOME", "PATH", "LANG", "LC_ALL", "TMPDIR", "TERM", "OPENAI_API_KEY", "CODEX_HOME"}
         env = {k: v for k, v in os.environ.items() if k in allow}
         output = self.root / (run["id"] + ".result")
+        answer = self.root / (run["id"] + ".answer")
         try:
             with output.open("w+b") as log:
                 job = subprocess.run(
                     [self.worker, "-a", "never", "exec", "--sandbox", "workspace-write",
-                     "--skip-git-repo-check", "-"],
+                     "--skip-git-repo-check", "--output-last-message", str(answer), "-"],
                     cwd=directory, env=env, input=prompt.encode(), stdout=log,
                     stderr=subprocess.STDOUT, timeout=3600,
                 )
+                if job.returncode == 0 and answer.is_file():
+                    return "done", answer.read_text(encoding="utf-8", errors="replace")[-12000:]
                 log.seek(max(0, log.tell() - 12000))
                 return ("done" if job.returncode == 0 else "error"), log.read().decode("utf-8", errors="replace")
         finally:
             output.unlink(missing_ok=True)
+            answer.unlink(missing_ok=True)
 
     def loop(self):
         while not self.stop.is_set():

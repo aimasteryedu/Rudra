@@ -78,7 +78,7 @@ foreach ($t in $targets) {
   $lnk.Arguments = "`"$Dst\rudra_app.py`""
   $lnk.WorkingDirectory = $Dst
   $lnk.IconLocation = "$Dst\assets\rudra-ai.ico,0"
-  $lnk.Description = "RUDRA-AI — Autonomous Desktop + Rudra EYE + 24/7 Cloud Hub"
+  $lnk.Description = "RUDRA-AI - Autonomous Desktop + Rudra EYE + 24/7 Cloud Hub"
   $lnk.Save()
   Write-Host "Created shortcut: $t" -ForegroundColor Green
 }

@@ -395,9 +395,11 @@
       event.preventDefault();
       try {
         await api('/rudra/api/workspaces/run', { method: 'POST', body: {
-          workspace: $('cloud-project').value, prompt: $('cloud-prompt').value,
+          workspace: $('cloud-project').value, team: $('cloud-team').value, interval: Number($('cloud-repeat').value), prompt: $('cloud-prompt').value,
         } });
         $('cloud-prompt').value = '';
+        $('cloud-repeat').value = '0';
+        loadHub();
         refreshCloud();
       } catch (e) {
         toast(e.message, 'err');

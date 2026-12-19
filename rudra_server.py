@@ -2475,7 +2475,17 @@ class RudraEngine:
                         continue
                     sid = s["id"]
                     prompt = s["prompt"]
-                    if s["route"] == "geo":
+                    if s["route"].startswith("workspace:"):
+                        worker = getattr(self, "workspace", None)
+                        if worker is None:
+                            continue
+                        try:
+                            worker.run({"workspace": s["target_node"], "prompt": prompt,
+                                        "team": s["route"].split(":", 1)[1]}, scheduled=True)
+                            self.db.mark_schedule_run(sid, "queued")
+                        except ValueError as exc:
+                            self.db.mark_schedule_run(sid, str(exc))
+                    elif s["route"] == "geo":
                         intent = parse_intent(prompt)
                         if intent.get("view"):
                             self.dispatch_geo_view(intent["view"], label=f"[24/7] {prompt}", open_tab=False)
@@ -2952,7 +2962,7 @@ def create_server(engine: RudraEngine, token: str, bind_host: str = "127.0.0.1",
 
     public_url = os.environ.get("RUDRA_PUBLIC_URL", "").rstrip("/")
     local_ui = local_ui and bind_host in ("127.0.0.1", "::1", "localhost")
-    workspace = WorkspaceHub(DATA_DIR, os.environ.get("RUDRA_CLOUD_WORKER") == "1")
+    workspace = engine.workspace = WorkspaceHub(DATA_DIR, os.environ.get("RUDRA_CLOUD_WORKER") == "1")
     engine.window_controller["stop_workspace"] = workspace.stop.set
 
     class Handler(BaseHTTPRequestHandler):
@@ -3234,7 +3244,19 @@ def create_server(engine: RudraEngine, token: str, bind_host: str = "127.0.0.1",
                 body = self._read_json(12 * 1024 * 1024) if path == "/rudra/api/workspaces" else self._read_json()
                 if path in ("/rudra/api/workspaces", "/rudra/api/workspaces/run"):
                     try:
-                        item = workspace.create(body) if path.endswith("workspaces") else workspace.run(body)
+                        if path.endswith("workspaces"):
+                            item = workspace.create(body)
+                        else:
+                            interval = int(str(body.get("interval", 0)))
+                            if interval not in (0, 3600, 86400, 604800):
+                                raise ValueError("Invalid repeat interval.")
+                            item = workspace.run(body)
+                            if interval:
+                                team = body.get("team", "solo")
+                                schedule = engine.db.add_schedule(
+                                    f"{team.title()} · {body['prompt'][:50]}", body["prompt"],
+                                    "workspace:" + team, interval, body["workspace"])
+                                engine.db.mark_schedule_run(schedule["id"], "queued")
                         self._send_json(202, {"id": item})
                     except ValueError as exc:
                         self._send_json(400, {"error": str(exc)})

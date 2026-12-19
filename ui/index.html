@@ -378,6 +378,15 @@
                 </form>
                 <form class="stack" id="cloud-run">
                   <label>Workspace<select class="input" id="cloud-project" required></select></label>
+                  <label>Execution team<select class="input" id="cloud-team">
+                    <option value="solo">Single agent</option>
+                    <option value="coding">Coding · Planner → Developer → Reviewer</option>
+                    <option value="business">Business · Analyst → Operator → Auditor</option>
+                  </select></label>
+                  <label>Repeat after first run<select class="input" id="cloud-repeat">
+                    <option value="0">Run once</option><option value="3600">Hourly</option>
+                    <option value="86400">Daily</option><option value="604800">Weekly</option>
+                  </select></label>
                   <label>Task or next step<textarea class="input" id="cloud-prompt" rows="5" required maxlength="16000"></textarea></label>
                   <button class="btn btn-primary" id="cloud-submit" type="submit">Run on VPS</button>
                   <button class="btn" id="cloud-export" type="button">Download workspace ZIP</button>
