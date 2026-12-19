@@ -53,7 +53,7 @@ IS_WINDOWS = sys.platform == "win32"
 RUDRA_DIR = Path(__file__).resolve().parent
 UI_DIR = RUDRA_DIR / "ui"
 ASSETS_DIR = RUDRA_DIR / "assets"
-RUDRA_EYE_DIR = RUDRA_DIR / "rudra-eye"
+RUDRA_EYE_DIR = (Path(sys.executable).parent if getattr(sys, "frozen", False) else RUDRA_DIR) / "rudra-eye"
 
 HOME = Path.home()
 DATA_DIR = Path(os.environ.get("RUDRA_DATA_DIR", str(HOME / ".rudra-ai")))
