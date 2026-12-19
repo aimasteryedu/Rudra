@@ -2963,7 +2963,7 @@ def create_server(engine: RudraEngine, token: str, bind_host: str = "127.0.0.1",
     public_url = os.environ.get("RUDRA_PUBLIC_URL", "").rstrip("/")
     local_ui = local_ui and bind_host in ("127.0.0.1", "::1", "localhost")
     workspace = engine.workspace = WorkspaceHub(DATA_DIR, os.environ.get("RUDRA_CLOUD_WORKER") == "1")
-    engine.window_controller["stop_workspace"] = workspace.stop.set
+    engine.window_controller["stop_workspace"] = workspace.close
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"

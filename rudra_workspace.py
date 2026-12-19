@@ -88,8 +88,17 @@ class WorkspaceHub:
                 );
             """)
             db.execute("UPDATE runs SET status='interrupted', result='Worker stopped. Review the workspace before continuing.' WHERE status='running'")
-        for slot in range(self.slots):
-            threading.Thread(target=self.loop, name=f"workspace-{slot}", daemon=True).start()
+        self.threads = [threading.Thread(target=self.loop, name=f"workspace-{slot}", daemon=True)
+                        for slot in range(self.slots)]
+        for thread in self.threads:
+            thread.start()
+
+    def close(self):
+        self.stop.set()
+        for thread in self.threads:
+            thread.join(timeout=1)
+        if os.name == "posix" and all(not thread.is_alive() for thread in self.threads):
+            self._lock_file.close()
 
     @contextmanager
     def connect(self):

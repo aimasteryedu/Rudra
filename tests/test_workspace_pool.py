@@ -54,8 +54,8 @@ echo done
                 self.assertEqual(10, len(rows))
                 self.assertEqual(attempts[0], next(r["replacement"] for r in rows if r["id"] == failed))
             finally:
-                self.hub.stop.set()
                 (self.hub.root / "release").touch()
+                self.hub.close()
 
 
 if __name__ == "__main__":
