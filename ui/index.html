@@ -1,0 +1,662 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#04070F" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>RUDRA-AI</title>
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="icon" type="image/png" href="/icons/icon-192.png" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <dialog class="rudra-login" id="hub-login">
+    <form class="panel stack" id="hub-login-form">
+      <h1>RUDRA-AI</h1>
+      <label>Hub access key<input class="input" type="password" id="hub-password" required autocomplete="current-password"></label>
+      <button class="btn btn-primary" type="submit">Connect to Hub</button>
+      <p id="hub-login-error" role="status"></p>
+    </form>
+  </dialog>
+  <div class="shell">
+    <!-- Left Floating Glass Rail -->
+    <aside class="rail">
+      <div class="brand">
+        <div class="brand-orb-wrap"><canvas id="rail-orb"></canvas></div>
+        <div>
+          <div class="brand-title">RUDRA-AI</div>
+          <div class="brand-sub">Autonomous Spatial OS</div>
+        </div>
+      </div>
+
+      <nav class="nav" aria-label="Primary">
+        <button class="nav-btn active" data-view="deck">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M4.93 4.93l2.12 2.12m9.9 9.9 2.12 2.12M2 12h3m14 0h3M4.93 19.07l2.12-2.12m9.9-9.9 2.12-2.12"/></svg>
+          <span>Command Deck</span>
+        </button>
+        <button class="nav-btn" data-view="rudra-eye">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+          <span>Rudra EYE</span>
+          <span class="nav-pill mint" id="nav-eye-pill">3D</span>
+        </button>
+        <button class="nav-btn" data-view="hub">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><line x1="6" y1="6.5" x2="6.01" y2="6.5"/><line x1="6" y1="17.5" x2="6.01" y2="17.5"/></svg>
+          <span>24/7 Hub &amp; Mobile</span>
+          <span class="nav-pill gold" id="nav-nodes-pill">0</span>
+        </button>
+        <button class="nav-btn" data-view="models">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
+          <span>Models &amp; Vault</span>
+          <span class="nav-pill" id="nav-keys-pill">0</span>
+        </button>
+        <button class="nav-btn" data-view="safety">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>
+          <span>Safety &amp; Notes</span>
+        </button>
+        <button class="nav-btn" data-view="voice">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>
+          <span>Voice &amp; MCP</span>
+        </button>
+        <button class="nav-btn" data-view="doctor">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>
+          <span>Diagnostics</span>
+        </button>
+      </nav>
+
+      <div class="rail-footer">
+        <div class="sys-card">
+          <div class="sys-row">
+            <span><span class="dot" id="rail-brain-dot"></span>Core Brain</span>
+            <button class="btn btn-xs btn-primary" id="btn-brain-toggle" style="padding:2px 8px">Start</button>
+          </div>
+          <div class="sys-row">
+            <span><span class="dot" id="rail-eye-dot"></span>Rudra EYE</span>
+            <button class="btn btn-xs" id="btn-eye-toggle" style="padding:2px 8px">Start</button>
+          </div>
+          <div style="font-family:var(--font-mono);font-size:10px;color:var(--t3);margin-top:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" id="rail-model-meta">Initializing…</div>
+        </div>
+        <button class="btn btn-xs btn-ghost" style="width:100%;justify-content:space-between" id="btn-open-palette">
+          <span>Command Palette</span>
+          <span class="kbd">Ctrl+K</span>
+        </button>
+      </div>
+    </aside>
+
+    <!-- Main Column -->
+    <div class="main">
+      <header class="topbar">
+        <div class="topbar-title" id="topbar-title">RUDRA-AI Command Deck</div>
+        <div class="telemetry">
+          <span class="chip" id="top-brain-chip"><span class="dot" id="top-dot"></span><span id="top-brain-text">Standby</span></span>
+          <span class="chip" id="top-eye-chip"><span class="dot" id="top-eye-dot"></span><span id="top-eye-text">Rudra EYE</span></span>
+          <span class="chip mono" id="top-model-chip">—</span>
+          <span class="chip gold" id="top-mode-chip">DRY-RUN</span>
+        </div>
+        <div class="topbar-right">
+          <button class="btn btn-xs btn-gold" id="btn-pair-quick">Pair Mobile</button>
+          <button class="btn btn-xs" id="btn-hud-toggle">Mini HUD</button>
+          <button class="btn btn-xs" id="btn-demo-quick">Demo</button>
+          <button class="btn btn-xs btn-danger" id="btn-global-stop" style="display:none">Stop</button>
+        </div>
+      </header>
+
+      <main class="content">
+        <!-- Mini Floating HUD -->
+        <section id="hud-bar">
+          <div style="width:62px;height:62px;flex-shrink:0"><canvas id="hud-orb" style="width:62px;height:62px"></canvas></div>
+          <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:6px">
+            <div class="between">
+              <span style="font-size:11.8px;font-weight:660;color:var(--cyan)" id="hud-status">RUDRA-AI Ready</span>
+              <button class="btn btn-xs" id="hud-expand">Expand</button>
+            </div>
+            <div class="row" style="flex-wrap:nowrap">
+              <input class="input" id="hud-input" placeholder="Fly to Delhi, scroll down, or schedule…" />
+              <button class="btn btn-primary btn-xs" id="hud-send">Go</button>
+              <button class="btn btn-danger btn-xs" id="hud-stop" style="display:none">Stop</button>
+            </div>
+            <div style="font-size:10.5px;color:var(--t3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis" id="hud-last-line">Interconnected Desktop + Rudra EYE</div>
+          </div>
+        </section>
+
+        <!-- VIEW 1: COMMAND DECK -->
+        <section class="view active" id="view-deck">
+          <div id="port-banner" class="banner" style="display:none">
+            <div><strong>Port 8765 is held by another RUDRA-AI brain.</strong> Click Reclaim to attach RUDRA-AI's owner-verified brain cleanly.</div>
+            <button class="btn btn-gold btn-xs" id="btn-reclaim-port">Reclaim Port</button>
+          </div>
+
+          <!-- Animated Inter-Module Data Bridge -->
+          <div class="bridge-strip">
+            <div class="bridge-node">
+              <div class="bridge-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v4m0 12v4M2 12h4m12 0h4"/></svg></div>
+              <div>
+                <div style="font-size:12px;font-weight:640">RUDRA Core</div>
+                <div style="font-size:10.3px;color:var(--t3)">Desktop + AI Planner</div>
+              </div>
+            </div>
+            <div class="bridge-line"></div>
+            <div class="bridge-node" style="cursor:pointer" id="bridge-eye-jump">
+              <div class="bridge-icon mint"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg></div>
+              <div>
+                <div style="font-size:12px;font-weight:640">Rudra EYE</div>
+                <div style="font-size:10.3px;color:var(--t3)" id="bridge-eye-meta">Live 3D Globe · 39 Layers</div>
+              </div>
+            </div>
+            <div class="bridge-line mint"></div>
+            <div class="bridge-node" style="cursor:pointer" id="bridge-hub-jump">
+              <div class="bridge-icon gold"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a10 10 0 1 0 10 10"/><path d="M12 6v6l4 2"/></svg></div>
+              <div>
+                <div style="font-size:12px;font-weight:640">24/7 Cloud &amp; Mobile</div>
+                <div style="font-size:10.3px;color:var(--t3)" id="bridge-hub-meta">SQLite Queue · QR Pairing</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="deck-grid">
+            <div class="stack">
+              <div class="panel hero-panel">
+                <div class="orb-stage">
+                  <div class="orb-box"><canvas id="hero-orb"></canvas></div>
+                  <div>
+                    <div class="hero-kicker" id="hero-state-label">RUDRA-AI ONLINE</div>
+                    <h2 class="hero-h">RUDRA-AI</h2>
+                    <p class="hero-p" id="hero-subtitle">Unified desktop automation + Rudra EYE 3D spatial intelligence + 24/7 cloud &amp; mobile orchestration.</p>
+                    <div class="row">
+                      <button class="btn btn-primary" id="hero-brain-btn">Start Brain</button>
+                      <button class="btn btn-gold" id="hero-eye-btn">Open Rudra EYE</button>
+                      <button class="btn" id="hero-demo-btn">Offline Demo</button>
+                      <button class="btn" id="hero-preview-btn">Snapshot</button>
+                    </div>
+                  </div>
+                </div>
+
+                <!-- Mode Selector -->
+                <div>
+                  <span class="field-label">Desktop Execution Mode</span>
+                  <div class="mode-bar">
+                    <button class="mode-btn active" data-mode="dry-run"><strong>Dry-Run</strong><span>Plan only · safe</span></button>
+                    <button class="mode-btn" data-mode="background"><strong>Background</strong><span>Acts in target app</span></button>
+                    <button class="mode-btn" data-mode="guide"><strong>Guide</strong><span>Explains · never clicks</span></button>
+                  </div>
+                </div>
+
+                <div style="display:grid;grid-template-columns:1fr 110px auto;gap:8px;align-items:end">
+                  <div>
+                    <label class="field-label" for="target-app">Private Target App (<span id="target-req-hint">optional</span>)</label>
+                    <select class="select" id="target-app"><option value="">Full Screen (default)</option></select>
+                  </div>
+                  <div>
+                    <label class="field-label" for="task-seconds">Limit (s)</label>
+                    <input class="input" id="task-seconds" type="number" min="0" max="600" value="60" />
+                  </div>
+                  <button class="btn" id="btn-refresh-windows" style="height:35px">Apps</button>
+                </div>
+
+                <!-- Smart Omni-Bar -->
+                <div class="omni-shell">
+                  <textarea class="omni-input" id="prompt-input" rows="2" placeholder="Ask RUDRA-AI anything — e.g. 'Show military flights over Delhi in night vision', 'Track ISS', 'Scroll down', or 'Check Mumbai ships every 30 min'…"></textarea>
+                  <div class="omni-foot">
+                    <div class="row" style="gap:5px">
+                      <button class="qchip geo" data-prompt="Show military flights over Delhi in night vision">Delhi NVG Air</button>
+                      <button class="qchip geo" data-prompt="Track ISS satellite live">Track ISS</button>
+                      <button class="qchip geo" data-prompt="Show ships near Mumbai">Mumbai Ships</button>
+                      <button class="qchip" data-prompt="scroll down">Scroll down</button>
+                      <button class="qchip" data-prompt="hi" data-fake="1">Fake Test</button>
+                    </div>
+                    <div class="row">
+                      <label class="row" style="font-size:11px;color:var(--t2);cursor:pointer;gap:4px">
+                        <input type="checkbox" id="chk-fake" /> Fake
+                      </label>
+                      <button class="btn btn-danger btn-lg" id="btn-stop-task" style="display:none">Stop</button>
+                      <button class="btn btn-primary btn-lg" id="btn-run-omni">Execute</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Opt-in Snapshot Preview -->
+              <div class="panel panel-sm" id="preview-card" style="display:none">
+                <div class="panel-head">
+                  <div class="panel-title"><span class="p-dot"></span>Manual Screen Snapshot</div>
+                  <div class="row">
+                    <span class="chip mono" id="preview-meta">—</span>
+                    <button class="btn btn-xs" id="btn-preview-refresh">Refresh</button>
+                    <button class="btn btn-xs btn-ghost" id="btn-preview-close">Hide</button>
+                  </div>
+                </div>
+                <img id="preview-img" style="width:100%;border-radius:10px;border:1px solid var(--border)" alt="Display snapshot" />
+              </div>
+            </div>
+
+            <!-- Right Stream + History -->
+            <div class="stack">
+              <div class="panel panel-sm">
+                <div class="panel-head">
+                  <div class="panel-title"><span class="p-dot"></span>Unified Neural Stream</div>
+                  <div class="row">
+                    <span class="chip mono" id="stream-steps-chip">0 steps</span>
+                    <button class="btn btn-xs btn-ghost" id="btn-clear-stream">Clear</button>
+                  </div>
+                </div>
+                <div class="stream" id="task-stream">
+                  <div style="text-align:center;color:var(--t3);padding:38px 16px;font-size:12.2px">
+                    Smart router active. Geo commands fly <strong>Rudra EYE</strong> automatically; desktop tasks drive <strong>RUDRA-AI</strong>; recurring prompts join the <strong>24/7 SQLite queue</strong>.
+                  </div>
+                </div>
+              </div>
+
+              <div class="panel panel-sm">
+                <div class="panel-head">
+                  <div class="panel-title"><span class="p-dot mint"></span>Execution History</div>
+                  <button class="btn btn-xs btn-ghost" id="btn-clear-history">Clear</button>
+                </div>
+                <div class="scroll-box stack" style="max-height:220px;overflow-y:auto;gap:6px" id="history-list"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 2: RUDRA EYE CO-PILOT -->
+        <section class="view full-bleed" id="view-rudra-eye">
+          <div class="eye-shell">
+            <div class="eye-stage">
+              <div class="eye-overlay-top">
+                <div class="eye-hud-pill"><span class="dot" id="eye-live-dot"></span><span id="eye-live-label">Rudra EYE 0.4.0</span></div>
+                <div class="row">
+                  <button class="btn btn-xs" id="btn-eye-mode">Full Console</button>
+                  <button class="btn btn-xs" id="btn-eye-reset">Reset Earth</button>
+                  <button class="btn btn-xs btn-primary" id="btn-eye-startstop">Start Rudra EYE</button>
+                </div>
+              </div>
+              <iframe class="eye-iframe" id="eye-iframe" title="Rudra EYE 3D Globe" allow="geolocation; microphone; camera; fullscreen"></iframe>
+              <div id="eye-offline-overlay" style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:rgba(4,7,15,0.92);z-index:3;text-align:center;padding:24px">
+                <div style="font-size:18px;font-weight:680;color:var(--cyan)">Rudra EYE 3D Engine</div>
+                <div style="font-size:12.5px;color:var(--t2);max-width:420px" id="eye-offline-msg">Starting local 3D globe server (flights, military traffic, satellites, ships, earthquakes, weather, CCTV)…</div>
+                <button class="btn btn-primary" id="btn-eye-overlay-start">Launch Rudra EYE</button>
+              </div>
+            </div>
+
+            <!-- AI Map Co-Pilot Control Rail -->
+            <div class="eye-sidebar">
+              <div class="panel panel-sm stack" style="gap:8px">
+                <div class="panel-title"><span class="p-dot gold"></span>Rudra EYE Co-Pilot</div>
+                <div class="row" style="flex-wrap:nowrap">
+                  <input class="input" id="eye-cmd-input" placeholder="e.g. Tokyo thermal earthquakes" />
+                  <button class="btn btn-primary btn-xs" id="btn-eye-cmd-go" style="height:34px">Fly</button>
+                </div>
+                <div style="font-family:var(--font-mono);font-size:10px;color:var(--t3)" id="eye-bridge-status">Bridge: waiting for Rudra EYE ready</div>
+              </div>
+
+              <div class="panel panel-sm stack" style="gap:8px">
+                <div class="panel-title"><span class="p-dot"></span>Tactical Presets</div>
+                <div class="stack" style="gap:5px" id="eye-presets-list"></div>
+              </div>
+
+              <div class="panel panel-sm stack" style="gap:8px">
+                <div class="panel-title"><span class="p-dot mint"></span>Sensor Shader (GLSL)</div>
+                <div class="style-grid" id="eye-styles">
+                  <button class="style-btn on" data-style="normal">Normal</button>
+                  <button class="style-btn" data-style="surveillance">NVG</button>
+                  <button class="style-btn" data-style="thermal">FLIR</button>
+                  <button class="style-btn" data-style="retro">CRT</button>
+                  <button class="style-btn" data-style="noir">Noir</button>
+                  <button class="style-btn" data-style="anime">Anime</button>
+                </div>
+              </div>
+
+              <div class="panel panel-sm stack" style="gap:8px">
+                <div class="between">
+                  <div class="panel-title"><span class="p-dot"></span>Live Data Layers</div>
+                  <button class="btn btn-xs btn-ghost" id="btn-eye-layers-clear">Clear</button>
+                </div>
+                <div class="layer-grid" id="eye-layers-grid"></div>
+              </div>
+
+              <div class="panel panel-sm stack" style="gap:6px">
+                <div class="between">
+                  <div class="panel-title"><span class="p-dot mint"></span>Rudra EYE MCP Intel</div>
+                  <button class="btn btn-xs" id="btn-eye-mcp-list">Query</button>
+                </div>
+                <div class="code-block" id="eye-mcp-out" style="max-height:130px">Click Query to inspect live Rudra EYE MCP tools.</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 3: 24/7 HUB, MOBILE APP & ONE-CLICK DEPLOY -->
+        <section class="view" id="view-hub">
+          <div class="stack">
+            <div class="grid-2">
+              <!-- Mobile App PWA Pairing -->
+              <div class="panel stack">
+                <div class="panel-head" style="margin-bottom:0">
+                  <div class="panel-title"><span class="p-dot gold"></span>Connect your devices</div>
+                  <button class="btn btn-primary btn-xs" id="btn-gen-pair">Generate QR</button>
+                </div>
+                <p style="margin:0;font-size:12.2px;color:var(--t2)">Open on your phone over LAN/Tailscale or your 24/7 VPS HTTPS URL and tap <strong>Add to Home Screen</strong> — installs as the standalone <strong>RUDRA-AI Mobile App</strong>.</p>
+                <div id="pair-box" style="display:none;background:rgba(4,8,16,0.85);border:1px solid rgba(251,191,36,0.34);border-radius:14px;padding:14px" class="between">
+                  <div id="pair-qr-svg"></div>
+                  <div style="flex:1;min-width:0;padding-left:14px" class="stack">
+                    <div><span class="field-label">Worker pairing code (10 min)</span><div style="font-family:var(--font-mono);font-size:20px;font-weight:700;color:var(--gold)" id="pair-code">RD-XXXXXX</div></div>
+                    <div style="font-family:var(--font-mono);font-size:10.6px;color:var(--t2);word-break:break-all" id="pair-url">—</div>
+                    <button class="btn btn-xs" id="btn-copy-pair" style="align-self:flex-start">Copy URL</button>
+                  </div>
+                </div>
+                <div class="stack" style="gap:6px" id="nodes-list"></div>
+              </div>
+
+              <!-- 24/7 Persistent SQLite Scheduler -->
+              <div class="panel stack">
+                <div class="panel-head" style="margin-bottom:0">
+                  <div class="panel-title"><span class="p-dot mint"></span>24/7 Persistent Automation Queue</div>
+                  <span class="chip mint">SQLite · Always-On</span>
+                </div>
+                <div class="row" style="flex-wrap:nowrap">
+                  <input class="input" id="sch-name" placeholder="Automation name" style="max-width:140px" />
+                  <input class="input" id="sch-prompt" placeholder="Prompt (geo or desktop task)" />
+                  <input class="input" id="sch-interval" type="number" min="30" value="1800" title="Seconds" style="max-width:80px" />
+                  <button class="btn btn-primary btn-xs" id="btn-sch-add" style="height:34px">Add</button>
+                </div>
+                <div class="stack" style="gap:6px;max-height:220px;overflow-y:auto" id="schedules-list"></div>
+              </div>
+            </div>
+
+            <section class="panel stack" aria-labelledby="cloud-title">
+              <div class="panel-head">
+                <div class="panel-title" id="cloud-title"><span class="p-dot cyan"></span>Cloud Workspaces</div>
+                <span class="chip" id="cloud-worker"></span>
+              </div>
+              <div class="grid-2">
+                <form class="stack" id="cloud-import">
+                  <label>Workspace name<input class="input" id="cloud-name" required maxlength="80"></label>
+                  <label>GitHub repo URL<input class="input" id="cloud-repo" type="url" placeholder="https://github.com/owner/repo"></label>
+                  <label>Or upload a workspace ZIP<input class="input" id="cloud-archive" type="file" accept=".zip,application/zip"></label>
+                  <label>Or paste files as JSON<textarea class="input" id="cloud-files" rows="3" placeholder='{"README.md":"Project notes"}'></textarea></label>
+                  <button class="btn btn-primary" type="submit">Create workspace</button>
+                </form>
+                <form class="stack" id="cloud-run">
+                  <label>Workspace<select class="input" id="cloud-project" required></select></label>
+                  <label>Task or next step<textarea class="input" id="cloud-prompt" rows="5" required maxlength="16000"></textarea></label>
+                  <button class="btn btn-primary" id="cloud-submit" type="submit">Run on VPS</button>
+                  <button class="btn" id="cloud-export" type="button">Download workspace ZIP</button>
+                </form>
+              </div>
+              <div class="stack" id="cloud-runs" aria-live="polite"></div>
+              <div class="stack" id="device-jobs"></div>
+            </section>
+          </div>
+        </section>
+
+        <!-- VIEW 4: MODELS & KEY VAULT -->
+        <section class="view" id="view-models">
+          <div class="stack">
+            <div class="panel">
+              <div class="panel-head">
+                <div class="panel-title"><span class="p-dot"></span>Active Planner Model</div>
+                <span class="chip cyan mono" id="models-active-chip">—</span>
+              </div>
+              <div class="row" style="align-items:end;flex-wrap:nowrap">
+                <div style="flex:1">
+                  <label class="field-label" for="custom-provider-input">vendor:model string</label>
+                  <input class="input" id="custom-provider-input" style="font-family:var(--font-mono)" />
+                </div>
+                <button class="btn btn-primary" id="btn-save-provider" style="height:35px">Save &amp; Restart</button>
+                <button class="btn" id="btn-save-provider-only" style="height:35px">Save Only</button>
+              </div>
+            </div>
+            <div class="panel cp-panel">
+              <div class="panel-head" style="margin-bottom:10px">
+                <div class="panel-title"><span class="p-dot indigo"></span>Custom Model Providers</div>
+                <div class="row" style="flex-wrap:nowrap">
+                  <span class="chip" id="cp-active-chip">No custom endpoint</span>
+                  <button class="btn btn-xs" id="btn-cp-deactivate" style="display:none" title="Remove custom base URL wiring and restore Freefall's official endpoint">Restore Official</button>
+                </div>
+              </div>
+              <div class="cp-lanes" id="cp-lanes">
+                <button type="button" class="cp-lane selected" data-cp-kind="openai">
+                  <span class="cp-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2.8 20 7.4v9.2l-8 4.6-8-4.6V7.4z"/><path d="M12 7.2v9.6M8.1 9.5l7.8 4.5M15.9 9.5l-7.8 4.5"/></svg></span>
+                  <span class="cp-lane-copy"><strong>OpenAI-Compatible</strong><small>vLLM · LM Studio · Ollama · LiteLLM · any <code>/chat/completions</code> gateway</small></span>
+                  <span class="cp-lane-tag">Bearer Key</span>
+                </button>
+                <button type="button" class="cp-lane" data-cp-kind="anthropic">
+                  <span class="cp-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4"/><circle cx="12" cy="12" r="3.1" fill="currentColor" stroke="none"/></svg></span>
+                  <span class="cp-lane-copy"><strong>Anthropic-Compatible</strong><small>Claude Messages API proxies · any <code>/messages</code> endpoint using <code>x-api-key</code></small></span>
+                  <span class="cp-lane-tag">Messages API</span>
+                </button>
+              </div>
+              <div class="cp-form-grid" style="margin-top:10px">
+                <div>
+                  <label class="field-label" for="cp-name-input">Profile Name</label>
+                  <input class="input" id="cp-name-input" placeholder="My vLLM / Local Gateway" autocomplete="off" />
+                </div>
+                <div>
+                  <label class="field-label" for="cp-base-input">Endpoint Base URL</label>
+                  <input class="input" id="cp-base-input" placeholder="http://127.0.0.1:8000/v1" autocomplete="off" style="font-family:var(--font-mono);font-size:11.6px" />
+                </div>
+                <div>
+                  <label class="field-label" for="cp-model-input">Model ID</label>
+                  <input class="input" id="cp-model-input" placeholder="qwen2.5-vl:7b" autocomplete="off" style="font-family:var(--font-mono);font-size:11.6px" />
+                </div>
+              </div>
+              <div class="cp-key-row" style="margin-top:9px">
+                <div>
+                  <label class="field-label" for="cp-key-input">API Key (write-only, never stored in config.toml)</label>
+                  <input class="input" id="cp-key-input" type="password" placeholder="Paste key for this endpoint (optional for localhost)" autocomplete="off" style="font-family:var(--font-mono);font-size:11.6px" />
+                </div>
+                <label class="cp-save-key row" title="Encrypt with Windows DPAPI in the per-profile vault slot"><input type="checkbox" id="cp-persist-key" checked /> Save in DPAPI vault</label>
+              </div>
+              <div class="between" style="margin-top:10px;gap:8px;flex-wrap:wrap">
+                <div class="cp-hint" id="cp-hint">Define one or more custom endpoints. Each profile gets its own encrypted key slot, live model discovery and a one-click activation that wires Freefall's <code>base_urls</code> + <code>key_envs</code> safely.</div>
+                <div class="row">
+                  <button class="btn btn-xs" id="btn-cp-new" title="Start a new profile">New</button>
+                  <button class="btn btn-xs" id="btn-cp-test">Test &amp; Fetch Models</button>
+                  <button class="btn btn-xs" id="btn-cp-save">Save Profile</button>
+                  <button class="btn btn-xs btn-primary" id="btn-cp-save-activate">Save &amp; Activate</button>
+                </div>
+              </div>
+              <div class="cp-models" id="cp-models" style="display:none;margin-top:9px"></div>
+              <div class="cp-list" id="cp-list" style="margin-top:12px"></div>
+            </div>
+            <div class="panel">
+              <div class="panel-head"><div class="panel-title"><span class="p-dot"></span>Model Presets</div></div>
+              <div class="grid-3" id="preset-grid"></div>
+            </div>
+            <div class="grid-2">
+              <div class="panel">
+                <div class="panel-head">
+                  <div class="panel-title"><span class="p-dot"></span>Live Model Catalog</div>
+                  <div class="row">
+                    <select class="select" id="catalog-vendor" style="width:132px;padding:4px 8px;font-size:11.5px"><option value="openrouter">OpenRouter</option><option value="vercel">Vercel</option><option value="freellmapi">FreeLLMAPI</option></select>
+                    <button class="btn btn-xs" id="btn-catalog-refresh">Refresh</button>
+                  </div>
+                </div>
+                <div class="row" style="margin-bottom:8px">
+                  <input class="input" id="catalog-search" placeholder="Search models…" style="flex:1" />
+                  <label class="row" style="font-size:11px;gap:4px"><input type="checkbox" id="catalog-vision" checked /> Vision</label>
+                  <label class="row" style="font-size:11px;gap:4px"><input type="checkbox" id="catalog-tools" /> Tools</label>
+                </div>
+                <div class="catalog-list" id="catalog-list"></div>
+              </div>
+              <div class="stack">
+                <div class="panel panel-sm fl-panel">
+                  <div class="panel-head">
+                    <div class="panel-title"><span class="p-dot gold"></span>FreeLLMAPI Router</div>
+                    <div class="row" style="flex-wrap:nowrap">
+                      <span class="chip" id="freellmapi-status-chip">Checking…</span>
+                      <button class="btn btn-xs" id="btn-freellmapi-open" title="Open local FreeLLMAPI dashboard">Dashboard</button>
+                    </div>
+                  </div>
+                  <div class="fl-grid">
+                    <div>
+                      <label class="field-label" for="freellmapi-url-input">Local router base URL</label>
+                      <input class="input" id="freellmapi-url-input" placeholder="http://127.0.0.1:31415/v1" style="font-family:var(--font-mono);font-size:11.5px" />
+                    </div>
+                    <div>
+                      <label class="field-label" for="freellmapi-key-input">Unified API key</label>
+                      <input class="input" id="freellmapi-key-input" type="password" placeholder="Paste unified key from FreeLLMAPI dashboard" autocomplete="off" style="font-size:11.5px" />
+                    </div>
+                  </div>
+                  <div class="between" style="margin-top:9px;gap:8px;flex-wrap:wrap">
+                    <label class="row" style="font-size:10.5px;color:var(--t3);gap:4px"><input type="checkbox" id="freellmapi-save-key" checked /> Save key in DPAPI vault</label>
+                    <div class="row">
+                      <button class="btn btn-xs" id="btn-freellmapi-auto" title="Read FreeLLMAPI desktop key locally and connect">Auto-Connect Local</button>
+                      <button class="btn btn-xs btn-primary" id="btn-freellmapi-connect">Connect &amp; Test</button>
+                      <button class="btn btn-xs btn-gold" id="btn-freellmapi-use" title="Connect and activate FreeLLMAPI Auto">Use Auto</button>
+                    </div>
+                  </div>
+                  <div class="fl-hint" id="freellmapi-hint">Self-hosted OpenAI-compatible router. RUDRA-AI stores your unified key in its encrypted vault and talks only to your own FreeLLMAPI instance.</div>
+                </div>
+                <div class="panel panel-sm">
+                  <div class="panel-head"><div class="panel-title"><span class="p-dot mint"></span>Local Servers</div><button class="btn btn-xs" id="btn-probe-local">Probe</button></div>
+                  <div class="stack" id="local-servers-list" style="gap:6px"></div>
+                </div>
+                <div class="panel panel-sm">
+                  <div class="panel-head"><div class="panel-title"><span class="p-dot"></span>Encrypted Key Vault</div><span class="chip mint" style="font-size:10px">DPAPI</span></div>
+                  <div class="stack" id="keys-list" style="gap:6px;max-height:260px;overflow-y:auto"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 5: SAFETY & PRIVACY -->
+        <section class="view" id="view-safety">
+          <div class="grid-2">
+            <div class="panel stack">
+              <div class="panel-head" style="margin-bottom:0"><div class="panel-title"><span class="p-dot"></span>Safety Gate &amp; Limits</div><button class="btn btn-primary btn-xs" id="btn-save-safety">Save</button></div>
+              <div><label class="field-label">Decider Model</label><input class="input" id="cfg-decider" style="font-family:var(--font-mono)" placeholder="local" /></div>
+              <div class="grid-2">
+                <div><label class="field-label">Risk Policy</label><select class="select" id="cfg-risk-check"><option value="mutating">Mutating only</option><option value="all">All actions</option><option value="off">Off</option></select></div>
+                <div><label class="field-label">Risk Threshold: <span id="risk-thresh-val" style="color:var(--cyan)">0.60</span></label><input type="range" id="cfg-risk-threshold" min="0.1" max="1" step="0.05" value="0.6" /></div>
+              </div>
+              <div class="grid-3">
+                <div><label class="field-label">Max Sec</label><input class="input" id="cfg-max-seconds" type="number" /></div>
+                <div><label class="field-label">Max Edge</label><input class="input" id="cfg-max-edge" type="number" /></div>
+                <div><label class="field-label">JPEG Q</label><input class="input" id="cfg-jpeg-q" type="number" /></div>
+              </div>
+              <div class="toggle-row"><div><strong>Confirmations</strong><small>Ask before risky desktop actions</small></div><label class="switch"><input type="checkbox" id="cfg-confirmations" /><span class="slider"></span></label></div>
+              <div class="toggle-row"><div><strong>Risk Fast Path</strong><small>Skip LLM check for safe reads</small></div><label class="switch"><input type="checkbox" id="cfg-risk-fast-path" /><span class="slider"></span></label></div>
+              <div class="toggle-row"><div><strong>Per-App Notes</strong><small>Scope rules per target app</small></div><label class="switch"><input type="checkbox" id="cfg-app-notes" /><span class="slider"></span></label></div>
+              <div class="toggle-row"><div><strong>Session Timing Logs</strong><small>Write local JSONL logs</small></div><label class="switch"><input type="checkbox" id="cfg-log-sessions" /><span class="slider"></span></label></div>
+            </div>
+            <div class="stack">
+              <div class="panel">
+                <div class="panel-head"><div class="panel-title"><span class="p-dot gold"></span>Data Sharing Consent</div><button class="btn btn-danger btn-xs" id="btn-consent-revoke-all">Revoke All</button></div>
+                <div class="stack" id="consent-list" style="gap:6px"></div>
+              </div>
+              <div class="panel">
+                <div class="panel-head"><div class="panel-title"><span class="p-dot"></span>Per-App Notes</div><button class="btn btn-xs btn-ghost" id="btn-notes-clear">Clear</button></div>
+                <div class="row" style="margin-bottom:8px;flex-wrap:nowrap">
+                  <input class="input" id="note-app" placeholder="App (e.g. Notepad)" style="max-width:140px" />
+                  <input class="input" id="note-text" placeholder="Rule for this app…" />
+                  <button class="btn btn-primary btn-xs" id="btn-note-add" style="height:34px">Add</button>
+                </div>
+                <div class="stack" id="notes-list" style="gap:6px"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 6: VOICE & MCP -->
+        <section class="view" id="view-voice">
+          <div class="grid-2">
+            <div class="stack">
+              <div class="panel stack">
+                <div class="panel-head" style="margin-bottom:0"><div class="panel-title"><span class="p-dot"></span>Speech-to-Text</div><button class="btn btn-primary btn-xs" id="btn-save-voice">Save</button></div>
+                <div><label class="field-label">STT Provider</label><input class="input" id="cfg-stt" style="font-family:var(--font-mono)" /></div>
+                <div class="grid-2">
+                  <div><label class="field-label">Language</label><input class="input" id="cfg-stt-lang" placeholder="auto, hi, en…" /></div>
+                  <div><label class="field-label">Early Start</label><select class="select" id="cfg-stt-early"><option value="auto">Auto</option><option value="on">On</option><option value="off">Off</option></select></div>
+                </div>
+              </div>
+              <div class="panel">
+                <div class="panel-head"><div class="panel-title"><span class="p-dot"></span>On-Device Speech Models</div><span class="chip gold mono" id="speech-runtime-chip">—</span></div>
+                <div class="stack" id="speech-models-list" style="gap:6px"></div>
+              </div>
+            </div>
+            <div class="panel stack">
+              <div class="panel-head" style="margin-bottom:0"><div class="panel-title"><span class="p-dot mint"></span>RUDRA-AI MCP Server</div><div class="row"><span class="chip" id="mcp-status-chip">Stopped</span><button class="btn btn-primary btn-xs" id="btn-mcp-toggle">Start MCP</button></div></div>
+              <p style="margin:0;font-size:12px;color:var(--t2)">Expose desktop automation tools over authenticated loopback HTTP (`127.0.0.1:8766/mcp`). Rudra EYE MCP runs on `127.0.0.1:4173/mcp`.</p>
+              <div id="mcp-details" style="display:none" class="stack">
+                <div class="between"><span class="chip mono cyan" id="mcp-url-chip">—</span><button class="btn btn-xs" id="btn-copy-mcp-token">Copy Token</button></div>
+                <div class="code-block" id="mcp-snippet"></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- VIEW 7: DIAGNOSTICS -->
+        <section class="view" id="view-doctor">
+          <div class="stack">
+            <div class="panel">
+              <div class="panel-head">
+                <div class="panel-title"><span class="p-dot"></span>Health Diagnostics</div>
+                <div class="row">
+                  <button class="btn btn-xs" id="btn-open-cfg-dir">Config Folder</button>
+                  <button class="btn btn-xs btn-gold" id="btn-ping-modal">Ping Model…</button>
+                  <button class="btn btn-primary btn-xs" id="btn-run-doctor">Run Doctor</button>
+                </div>
+              </div>
+              <div class="grid-4" id="doctor-cards"></div>
+              <div id="doctor-fixes" style="margin-top:10px"></div>
+            </div>
+            <div class="grid-2">
+              <div class="panel panel-sm"><div class="panel-head"><div class="panel-title"><span class="p-dot"></span>Brain Logs</div></div><div class="code-block" id="brain-logs-box" style="min-height:200px">No logs yet.</div></div>
+              <div class="panel panel-sm"><div class="panel-head"><div class="panel-title"><span class="p-dot mint"></span>Rudra EYE Logs</div></div><div class="code-block" id="eye-logs-box" style="min-height:200px">No logs yet.</div></div>
+            </div>
+            <div class="panel panel-sm">
+              <div class="panel-head"><div class="panel-title"><span class="p-dot"></span>config.toml Editor</div><div class="row"><button class="btn btn-xs" id="btn-reload-toml">Reload</button><button class="btn btn-primary btn-xs" id="btn-save-toml">Validate &amp; Save</button></div></div>
+              <textarea class="textarea mono" id="raw-toml-editor" rows="9" spellcheck="false"></textarea>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="mobile-nav" aria-label="Mobile navigation">
+    <button class="m-btn active" data-view="deck"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg>Deck</button>
+    <button class="m-btn" data-view="rudra-eye"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>Rudra EYE</button>
+    <button class="m-btn" data-view="hub"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/></svg>Hub</button>
+    <button class="m-btn" data-view="models"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/></svg>Models</button>
+    <button class="m-btn" data-view="doctor"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>Health</button>
+  </nav>
+
+  <!-- Consent Modal -->
+  <div class="modal-backdrop" id="consent-modal">
+    <div class="modal stack">
+      <div class="between"><div style="font-size:16px;font-weight:660;color:var(--gold)">Data Sharing Consent</div><span class="chip gold">First-time</span></div>
+      <div class="code-block" id="consent-modal-text"></div>
+      <div class="row" style="justify-content:flex-end"><button class="btn" id="btn-consent-cancel">Cancel</button><button class="btn btn-primary" id="btn-consent-accept">Accept &amp; Run</button></div>
+    </div>
+  </div>
+
+  <!-- Ping Modal -->
+  <div class="modal-backdrop" id="ping-modal">
+    <div class="modal stack">
+      <div style="font-size:16px;font-weight:660">Ping Model Provider</div>
+      <p style="margin:0;font-size:12px;color:var(--t2)">Sends a tiny (~20 token) request to verify live API access.</p>
+      <input class="input" id="ping-spec-input" style="font-family:var(--font-mono)" placeholder="Optional spec (e.g. openrouter:anthropic/claude-haiku-5.5)" />
+      <div class="code-block" id="ping-output-box" style="display:none"></div>
+      <div class="row" style="justify-content:flex-end"><button class="btn" id="btn-ping-close">Close</button><button class="btn btn-primary" id="btn-ping-go">Send Ping</button></div>
+    </div>
+  </div>
+
+  <!-- Command Palette -->
+  <div class="modal-backdrop" id="palette-modal">
+    <div class="modal" style="max-width:520px;padding:12px">
+      <input class="palette-input" id="palette-input" placeholder="Fly to Delhi, switch tab, start demo, pair mobile…" />
+      <div class="palette-list" id="palette-list"></div>
+    </div>
+  </div>
+
+  <div class="toasts" id="toasts"></div>
+
+  <script src="/neural-bg.js"></script>
+  <script src="/orb.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

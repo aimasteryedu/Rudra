@@ -1,0 +1,8 @@
+{
+  "appId": "ai.rudra.command",
+  "appName": "RUDRA-AI",
+  "webDir": "../../ui",
+  "server": {
+    "cleartext": false
+  }
+}

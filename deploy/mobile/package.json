@@ -1,0 +1,17 @@
+{
+  "name": "rudra-ai-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "configure": "node configure.mjs",
+    "sync": "cap sync"
+  },
+  "dependencies": {
+    "@capacitor/android": "8.3.10",
+    "@capacitor/core": "8.3.10",
+    "@capacitor/ios": "8.3.10"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "8.3.10"
+  }
+}

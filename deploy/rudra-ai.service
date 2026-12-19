@@ -1,0 +1,24 @@
+[Unit]
+Description=RUDRA-AI Hub and Workspace Worker
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=rudra
+Group=rudra
+WorkingDirectory=/opt/rudra-ai
+StateDirectory=rudra-ai
+StateDirectoryMode=0700
+Environment=HOME=/var/lib/rudra-ai
+Environment=RUDRA_DATA_DIR=/var/lib/rudra-ai
+Environment=RUDRA_BIND_HOST=127.0.0.1
+Environment=RUDRA_PORT=8780
+EnvironmentFile=/etc/rudra-ai/rudra.env
+ExecStart=/opt/rudra-ai/.venv/bin/python /opt/rudra-ai/rudra_app.py --headless
+Restart=on-failure
+RestartSec=5
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,8 @@
+**/.env
+**/.env.*
+**/.git
+**/.venv
+**/node_modules
+**/__pycache__
+**/workspaces
+**/*.from-computer

@@ -1,0 +1,4 @@
+{$RUDRA_DOMAIN} {
+    encode gzip zstd
+    reverse_proxy {$RUDRA_UPSTREAM:127.0.0.1:8780}
+}

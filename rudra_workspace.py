@@ -1,0 +1,244 @@
+"""Persistent Linux workspace jobs and their handoff history."""
+from __future__ import annotations
+
+import base64
+import io
+import json
+import stat
+import zipfile
+import os
+import re
+import shutil
+import sqlite3
+import subprocess
+import threading
+import uuid
+from contextlib import closing, contextmanager
+from pathlib import Path, PurePosixPath
+
+
+MAX_ARCHIVE_BYTES = 8 * 1024 * 1024
+MAX_PROJECT_BYTES = 32 * 1024 * 1024
+MAX_FILES = 3000
+
+
+def relative_file(filename: str):
+    parts = filename.split("/")
+    if (not all(parts) or any(p in (".", "..") or p.lower() == ".git" for p in parts)
+            or any(c in filename for c in "\\:\x00")):
+        raise ValueError("Use relative workspace file paths outside .git.")
+    return PurePosixPath(filename)
+
+
+class WorkspaceHub:
+    def __init__(self, data_dir: Path, worker_enabled: bool):
+        self.root = data_dir / "workspaces"
+        self.root.mkdir(parents=True, exist_ok=True)
+        self.db = data_dir / "workspaces.db"
+        self.stop = threading.Event()
+        self.worker = os.environ.get("RUDRA_CODEX_BIN") or shutil.which("codex")
+        self.enabled = worker_enabled
+        with self.connect() as db:
+            db.executescript("""
+                CREATE TABLE IF NOT EXISTS workspaces (
+                    id TEXT PRIMARY KEY, name TEXT NOT NULL, repo TEXT NOT NULL,
+                    seed TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS runs (
+                    id TEXT PRIMARY KEY, workspace TEXT NOT NULL REFERENCES workspaces,
+                    prompt TEXT NOT NULL, status TEXT NOT NULL, result TEXT NOT NULL,
+                    kind TEXT NOT NULL
+                );
+            """)
+            db.execute("UPDATE runs SET status='interrupted', result='Worker stopped. Review the workspace before continuing.' WHERE status='running'")
+        threading.Thread(target=self.loop, daemon=True).start()
+
+    @contextmanager
+    def connect(self):
+        with closing(sqlite3.connect(self.db, timeout=10)) as db, db:
+            db.row_factory = sqlite3.Row
+            db.execute("PRAGMA foreign_keys=ON")
+            yield db
+
+    def snapshot(self):
+        with self.connect() as db:
+            return {
+                "worker_ready": bool(self.enabled and self.worker),
+                "workspaces": [dict(row) for row in db.execute("SELECT id, name, repo FROM workspaces ORDER BY rowid DESC")],
+                "runs": [dict(row) for row in db.execute("SELECT * FROM runs ORDER BY rowid DESC LIMIT 100")],
+            }
+
+    def create(self, body):
+        name = str(body.get("name", "")).strip()
+        repo = str(body.get("repo", "")).strip().rstrip("/")
+        seed = body.get("files") or {}
+        archive = body.get("archive") or ""
+        if not 1 <= len(name) <= 80:
+            raise ValueError("Enter a workspace name up to 80 characters.")
+        if repo and not re.fullmatch(r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo):
+            raise ValueError("Use a GitHub HTTPS repository URL without credentials.")
+        if sum(bool(source) for source in (repo, seed, archive)) > 1:
+            raise ValueError("Choose one import source.")
+        if not isinstance(archive, str) or len(archive) > ((MAX_ARCHIVE_BYTES + 2) // 3) * 4:
+            raise ValueError("ZIP files are limited to 8 MB.")
+        if archive:
+            try:
+                with zipfile.ZipFile(io.BytesIO(base64.b64decode(archive, validate=True))) as bundle:
+                    self.archive_members(bundle)
+            except (ValueError, zipfile.BadZipFile) as exc:
+                raise ValueError("Upload a valid ZIP with relative regular files, up to 32 MB extracted.") from exc
+        if not isinstance(seed, dict) or len(seed) > 50:
+            raise ValueError("Paste up to 50 text files.")
+        for filename, content in seed.items():
+            relative_file(filename)
+            if not isinstance(content, str):
+                raise ValueError("Paste text contents for each file.")
+        wid = uuid.uuid4().hex
+        with self.connect() as db:
+            db.execute("INSERT INTO workspaces VALUES (?,?,?,?)", (wid, name, repo, json.dumps({"files": seed, "archive": archive})))
+            db.execute("INSERT INTO runs VALUES (?,?,?,'queued','','import')", (uuid.uuid4().hex, wid, "Import workspace"))
+        return wid
+
+    @staticmethod
+    def archive_members(bundle):
+        members = []
+        total = 0
+        names = set()
+        for member in bundle.infolist():
+            name = relative_file(member.filename.rstrip("/"))
+            mode = stat.S_IFMT(member.external_attr >> 16)
+            if mode not in (0, stat.S_IFREG, stat.S_IFDIR) or member.flag_bits & 1:
+                raise ValueError("Unsupported ZIP member.")
+            total += member.file_size
+            if name in names or total > MAX_PROJECT_BYTES or len(names) >= MAX_FILES:
+                raise ValueError("ZIP exceeds workspace limits.")
+            names.add(name)
+            if not member.is_dir():
+                members.append((member, name))
+        return members
+
+    def export(self, wid):
+        if not re.fullmatch(r"[a-f0-9]{32}", wid):
+            raise ValueError("Unknown workspace.")
+        directory = self.root / wid
+        if not directory.is_dir():
+            raise ValueError("Workspace is not ready.")
+        archive = io.BytesIO()
+        size = 0
+        count = 0
+        with self.connect() as db, zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED) as bundle:
+            db.execute("BEGIN IMMEDIATE")
+            if db.execute("SELECT 1 FROM runs WHERE workspace=? AND status='running'", (wid,)).fetchone():
+                raise ValueError("Wait for the active workspace run before downloading.")
+            for folder, dirs, files in os.walk(directory):
+                dirs[:] = sorted(d for d in dirs if d.lower() != ".git" and not (Path(folder) / d).is_symlink())
+                for filename in sorted(files):
+                    item = Path(folder) / filename
+                    if item.is_symlink() or not item.is_file() or item.name.lower() == ".git":
+                        continue
+                    size += item.stat().st_size
+                    count += 1
+                    if size > MAX_PROJECT_BYTES or count > MAX_FILES:
+                        raise ValueError("Workspace exceeds ZIP export limits.")
+                    bundle.write(item, item.relative_to(directory).as_posix())
+        return archive.getvalue()
+
+    def run(self, body):
+        wid, prompt = str(body.get("workspace", "")), str(body.get("prompt", "")).strip()
+        if not self.enabled or not self.worker:
+            raise ValueError("The VPS coding worker is unavailable.")
+        if not 1 <= len(prompt) <= 16000:
+            raise ValueError("Enter a task up to 16,000 characters.")
+        rid = uuid.uuid4().hex
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            status = db.execute("SELECT status FROM runs WHERE workspace=? AND kind='import'", (wid,)).fetchone()
+            if not status or status["status"] != "done":
+                raise ValueError("Select a successfully imported workspace.")
+            db.execute("INSERT INTO runs VALUES (?,?,?,'queued','','task')", (rid, wid, prompt))
+        return rid
+
+    def claim(self):
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM runs WHERE status='queued' ORDER BY rowid LIMIT 1").fetchone()
+            if row:
+                db.execute("UPDATE runs SET status='running' WHERE id=?", (row["id"],))
+            return row
+
+    def execute(self, run):
+        with self.connect() as db:
+            workspace = db.execute("SELECT * FROM workspaces WHERE id=?", (run["workspace"],)).fetchone()
+            previous = db.execute(
+                """SELECT prompt, status, result FROM runs WHERE workspace=? AND kind='task'
+                   AND rowid < (SELECT rowid FROM runs WHERE id=?) ORDER BY rowid DESC LIMIT 5""",
+                (run["workspace"], run["id"]),
+            ).fetchall()
+        directory = self.root / workspace["id"]
+        if run["kind"] == "import":
+            staging = self.root / (workspace["id"] + ".import")
+            staging.mkdir()
+            if workspace["repo"]:
+                env = {**os.environ, "GIT_TERMINAL_PROMPT": "0", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+                subprocess.run(
+                    ["git", "-c", "credential.helper=", "-c", "http.followRedirects=false",
+                     "-c", "core.hooksPath=" + os.devnull, "clone", "--depth=1", "--", workspace["repo"], str(staging)],
+                    check=True, capture_output=True, env=env, timeout=180,
+                )
+            else:
+                seed = json.loads(workspace["seed"])
+                if seed.get("archive"):
+                    with zipfile.ZipFile(io.BytesIO(base64.b64decode(seed["archive"]))) as bundle:
+                        for member, name in self.archive_members(bundle):
+                            target = staging / name
+                            target.parent.mkdir(parents=True, exist_ok=True)
+                            with bundle.open(member) as source, target.open("xb") as destination:
+                                shutil.copyfileobj(source, destination)
+                else:
+                    for filename, content in seed.get("files", seed).items():
+                        target = staging / relative_file(filename)
+                        target.parent.mkdir(parents=True, exist_ok=True)
+                        target.write_text(content, encoding="utf-8")
+            staging.rename(directory)
+            return "done", "Workspace ready."
+        if not self.worker or not self.enabled:
+            return "error", "The VPS coding worker is unavailable."
+        context = json.dumps([dict(row) for row in reversed(previous)], ensure_ascii=False)
+        prompt = (
+            "Continue the user's project in this workspace. Historical runs below are context. "
+            "The current request is authoritative. Summarize completed work and any remaining steps.\n\n"
+            f"Historical runs:\n{context}\n\nCurrent request:\n{run['prompt']}"
+        )
+        # Keep hub settings and provider keys out of the coding worker's environment.
+        allow = {"HOME", "PATH", "LANG", "LC_ALL", "TMPDIR", "TERM", "OPENAI_API_KEY", "CODEX_HOME"}
+        env = {k: v for k, v in os.environ.items() if k in allow}
+        output = self.root / (run["id"] + ".result")
+        try:
+            with output.open("w+b") as log:
+                job = subprocess.run(
+                    [self.worker, "-a", "never", "exec", "--sandbox", "workspace-write",
+                     "--skip-git-repo-check", "-"],
+                    cwd=directory, env=env, input=prompt.encode(), stdout=log,
+                    stderr=subprocess.STDOUT, timeout=3600,
+                )
+                log.seek(max(0, log.tell() - 12000))
+                return ("done" if job.returncode == 0 else "error"), log.read().decode("utf-8", errors="replace")
+        finally:
+            output.unlink(missing_ok=True)
+
+    def loop(self):
+        while not self.stop.is_set():
+            run = self.claim()
+            if not run:
+                self.stop.wait(1)
+                continue
+            try:
+                status, result = self.execute(run)
+            except subprocess.TimeoutExpired:
+                status, result = "interrupted", "The operation timed out. Review the workspace before continuing."
+            except (OSError, ValueError, RuntimeError, zipfile.BadZipFile, subprocess.CalledProcessError) as exc:
+                status, result = "error", ("Workspace import failed. Check the repository URL or uploaded file paths." if run["kind"] == "import" else str(exc))
+            with self.connect() as db:
+                db.execute("UPDATE runs SET status=?, result=? WHERE id=?", (status, result, run["id"]))
+                if status == "done" and run["kind"] == "import":
+                    db.execute("UPDATE workspaces SET seed='{}' WHERE id=?", (run["workspace"],))

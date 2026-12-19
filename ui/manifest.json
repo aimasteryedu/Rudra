@@ -1,0 +1,14 @@
+{
+  "name": "RUDRA-AI Command Platform",
+  "short_name": "RUDRA-AI",
+  "description": "Autonomous Desktop + Rudra EYE 3D Spatial Intelligence + 24/7 Cloud Node Hub",
+  "start_url": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#04070F",
+  "theme_color": "#04070F",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any maskable" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
