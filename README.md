@@ -1,5 +1,24 @@
 # RUDRA-AI
 
+[Download the Windows, Android and Linux release candidate](https://github.com/aimasteryedu/Rudra/releases/tag/v1.0.0-rc.1)
+
+| Platform | Getting started |
+| --- | --- |
+| Windows x64 | Extract the ZIP and open Rudra-AI.exe. The executable is self-signed. Install the Freefall core and local globe through the source setup below for desktop automation and map features. |
+| Android 8+ | Install the signed APK, enter your own HTTPS hub origin and tap Connect. Sign in on the hub page. The app stores the origin locally. |
+| Linux VPS | Extract the tarball and run the native Linux setup below. The package includes a systemd unit and environment template. |
+
+The Android app is a WebView client. For workspace ZIP uploads and downloads, use your browser. The release candidate has been checked for APK signature integrity and Windows and Linux server startup. Device testing is pending.
+
+## Clone
+
+```sh
+git clone https://github.com/aimasteryedu/Rudra.git
+cd Rudra
+```
+
+For the Android release build on Linux, use JDK 17, Gradle 8.10.2, Android SDK platform 35 and Build Tools 35.0.0. Set ANDROID_HOME, RUDRA_KEYSTORE (a private PKCS12 path) and RUDRA_KEY_PASSWORD in the build environment. Run `gradle -p deploy/android release`. The signed APK is written to `deploy/android/build`.
+
 RUDRA-AI combines the Freefall desktop engine, the Rudra EYE globe, and a shared workspace hub. A Windows or Mac desktop window and the mobile app can connect to the same VPS and show the same workspace queue, project files, and results.
 
 ## Shared workspaces

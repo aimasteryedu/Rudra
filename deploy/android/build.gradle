@@ -1,0 +1,28 @@
+plugins { id 'base' }
+
+def sdk = System.getenv('ANDROID_HOME')
+def tools = "$sdk/build-tools/35.0.0"
+def platform = "$sdk/platforms/android-35/android.jar"
+def output = layout.buildDirectory.get().asFile
+def apk = "$output/Rudra-Android.apk"
+
+tasks.register('release') {
+    doLast {
+        def key = System.getenv('RUDRA_KEYSTORE')
+        if (!key || !System.getenv('RUDRA_KEY_PASSWORD')) {
+            throw new GradleException('Set RUDRA_KEYSTORE and RUDRA_KEY_PASSWORD')
+        }
+        def runTool = { Object... args -> project.exec { commandLine args.toList() } }
+        delete output
+        mkdir "$output/classes"
+        runTool 'javac', '--release', '8', '-classpath', platform, '-d', "$output/classes", 'HubActivity.java'
+        runTool 'jar', 'cf', "$output/classes.jar", '-C', "$output/classes", '.'
+        runTool "$tools/d8", '--lib', platform, '--min-api', '26', '--output', output, "$output/classes.jar"
+        runTool "$tools/aapt2", 'compile', '--dir', 'res', '-o', "$output/res.zip"
+        runTool "$tools/aapt2", 'link', '-I', platform, '--manifest', 'AndroidManifest.xml', '-o', "$output/app.apk", "$output/res.zip"
+        runTool 'jar', 'uf', "$output/app.apk", '-C', output, 'classes.dex'
+        runTool "$tools/zipalign", '-f', '4', "$output/app.apk", apk
+        runTool "$tools/apksigner", 'sign', '--ks', key, '--ks-pass', 'env:RUDRA_KEY_PASSWORD', apk
+        runTool "$tools/apksigner", 'verify', '--verbose', '--print-certs', apk
+    }
+}

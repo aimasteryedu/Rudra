@@ -16,3 +16,5 @@ rudra-eye/
 *.jks
 *.keystore
 *.mobileprovision
+
+.gradle/
