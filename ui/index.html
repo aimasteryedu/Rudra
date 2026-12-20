@@ -393,6 +393,19 @@
                   <button class="btn" id="cloud-export" type="button">Download workspace ZIP</button>
                 </form>
               </div>
+              <details class="stack">
+                <summary>Workspace editor</summary>
+                <div class="row" style="flex-wrap:wrap;margin:12px 0">
+                  <button class="btn" type="button" id="project-list">List selected workspace files</button>
+                  <span id="project-folder"></span>
+                  <select class="input" aria-label="Project file" id="project-files" style="min-width:140px;flex:1"></select>
+                  <button class="btn" type="button" id="project-open">Open file</button>
+                </div>
+                <label id="project-path" for="project-text">Text files up to 256 KB</label>
+                <textarea class="input" id="project-text" readonly spellcheck="false" wrap="off" style="height:42vh;font:14px/1.6 monospace;tab-size:4;resize:vertical"></textarea>
+                <div class="row"><button id="project-save" type="button" class="btn btn-primary" disabled>Save file</button>
+                  <span role="status" id="project-status"></span></div>
+              </details>
               <div class="stack" id="cloud-runs" aria-live="polite"></div>
               <div class="stack" id="device-jobs"></div>
             </section>

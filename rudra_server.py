@@ -3127,6 +3127,14 @@ def create_server(engine: RudraEngine, token: str, bind_host: str = "127.0.0.1",
                     self._send_json(200, {"schedules": engine.db.list_schedules()})
                 elif path == "/rudra/api/workspaces":
                     self._send_json(200, workspace.snapshot())
+                elif path in ("/rudra/api/workspaces/files", "/rudra/api/workspaces/document"):
+                    try:
+                        wid = qs.get("id", [""])[0]
+                        result = ({"files": workspace.files(wid)} if path.endswith("/files")
+                                  else workspace.document(wid, qs.get("name", [""])[0]))
+                        self._send_json(200, result)
+                    except (ValueError, OSError) as exc:
+                        self._send_json(400, {"error": str(exc)})
                 elif path == "/rudra/api/workspaces/export":
                     try:
                         archive = workspace.export(qs.get("id", [""])[0])
@@ -3243,7 +3251,16 @@ def create_server(engine: RudraEngine, token: str, bind_host: str = "127.0.0.1",
                 return
             try:
                 body = self._read_json(12 * 1024 * 1024) if path == "/rudra/api/workspaces" else self._read_json()
-                if path in ("/rudra/api/workspaces", "/rudra/api/workspaces/run", "/rudra/api/workspaces/retry"):
+                if path in ("/rudra/api/workspaces/document", "/rudra/api/workspaces/cancel"):
+                    try:
+                        if path.endswith("/cancel"):
+                            workspace.cancel(str(body.get("id", "")))
+                            self._send_json(200, {"ok": True})
+                        else:
+                            self._send_json(200, workspace.document(body.get("id"), str(body.get("name", "")), body))
+                    except (ValueError, OSError) as exc:
+                        self._send_json(400, {"error": str(exc)})
+                elif path in ("/rudra/api/workspaces", "/rudra/api/workspaces/run", "/rudra/api/workspaces/retry"):
                     try:
                         if path.endswith("workspaces"):
                             item = workspace.create(body)

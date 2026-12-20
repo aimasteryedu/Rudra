@@ -1,6 +1,6 @@
 # RUDRA-AI
 
-[Download the Windows, Android and Linux release candidate](https://github.com/aimasteryedu/Rudra/releases/tag/v1.0.0-rc.2)
+[Download the Windows, Android and Linux release candidate](https://github.com/aimasteryedu/Rudra/releases/tag/v1.0.0-rc.5)
 
 | Platform | Getting started |
 | --- | --- |
@@ -13,6 +13,12 @@ The Android app is a WebView client. For workspace ZIP uploads and downloads, us
 ## Windows setup
 
 Use Windows 11 x64 with App Installer (winget) and internet access. Setup checks Python, Git, Node.js, WebView2 and the Freefall core. It installs the app under `%LOCALAPPDATA%\Programs\RudraAI` and creates **RUDRA-AI Desktop** shortcuts. Allow time for the globe build. If installation fails, see `setup.log` in that folder. Close the app before upgrading or uninstalling. Windows Settings → Apps → Installed apps removes the app. User data and shared dependencies are kept.
+
+## Workspace editor and run controls
+
+In Hub → Cloud Workspaces, select a project and open Workspace editor. List the files, select an existing UTF-8 text file up to 256 KB and click Open file. Save with Ctrl+S or Cmd+S. Each save checks the version you opened. If another device has saved changes, copy your draft before reopening the file. The editor locks while an agent is running.
+
+Expand a queued or running task and choose Stop stage to interrupt it. Check the files before retrying because edits may already have been made. Pause the recurring schedule separately to prevent future runs.
 
 ## Scheduled teams
 

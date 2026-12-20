@@ -319,6 +319,8 @@
     const markup = runs.map(run => `<details data-run-id="${esc(run.id)}" ${expanded.has(run.id) ? 'open' : ''}>
       <summary><span class="chip ${run.status === 'done' ? 'mint' : 'gold'}">${esc(run.status)}</span> ${esc(run.workspaceName ? run.workspaceName + ' · ' : '')}${esc(run.prompt)}</summary>
       <pre>${esc(run.result || '')}</pre>
+      ${run.kind === 'task' && ['running', 'queued'].includes(run.status)
+        ? '<button class="btn" type="button" data-stop>Stop stage</button>' : ''}
       ${run.kind === 'task' && !run.replacement && ['error', 'interrupted'].includes(run.status)
         ? '<button class="btn" type="button" data-retry>Retry from this stage</button>' : ''}</details>`).join('');
     container.innerHTML = runs.length ? (heading ? `<h3>${esc(heading)}</h3>` : '') + markup : '';
@@ -357,9 +359,96 @@
     }
   }
 
+  function wireEditor() {
+    const editor = $('project-text');
+    const status = $('project-status');
+    const files = $('project-files');
+    const save = $('project-save');
+    let documentRef;
+    let pending = false;
+    let dirty = false;
+    async function perform(action) {
+      if (pending) return;
+      pending = true;
+      editor.readOnly = true;
+      save.disabled = true;
+      try {
+        await action();
+      } catch (error) {
+        status.textContent = error.message;
+      } finally {
+        pending = false;
+        editor.readOnly = !documentRef;
+        save.disabled = !dirty;
+      }
+    }
+    $('project-list').onclick = () => perform(async () => {
+      const project = $('cloud-project');
+      if (!project.value) throw new Error('Choose a workspace first.');
+      const id = project.value;
+      const label = project.selectedOptions[0].textContent;
+      const result = await api('/rudra/api/workspaces/files?id=' + encodeURIComponent(id));
+      files.replaceChildren(...result.files.map(name => new Option(name, name)));
+      files.dataset.id = id;
+      files.dataset.project = label;
+      $('project-folder').textContent = label + ' · ' + result.files.length + ' files';
+    });
+    $('project-open').onclick = () => perform(async () => {
+      if (!files.value) throw new Error('List files and choose one to open.');
+      if (dirty && !confirm('Discard changes to the open file?')) return;
+      const id = files.dataset.id;
+      const name = files.value;
+      const title = files.dataset.project + ' / ' + name;
+      const result = await api('/rudra/api/workspaces/document?' + new URLSearchParams({id, name}));
+      documentRef = {id, name, revision: result.revision};
+      $('project-path').textContent = title;
+      editor.value = result.text;
+      dirty = false;
+      status.textContent = 'Loaded';
+    });
+    editor.oninput = () => {
+      dirty = true;
+      status.textContent = 'Unsaved changes';
+      save.disabled = false;
+    };
+    save.onclick = () => perform(async () => {
+      if (!documentRef || !dirty) return;
+      const result = await api('/rudra/api/workspaces/document', {
+        method: 'POST', body: {...documentRef, text: editor.value},
+      });
+      documentRef.revision = result.revision;
+      dirty = false;
+      status.textContent = 'Saved';
+    });
+    editor.onkeydown = event => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        save.click();
+      }
+    };
+    window.addEventListener('beforeunload', event => {
+      if (dirty) {
+        event.preventDefault();
+        event.returnValue = '';
+      }
+    });
+  }
+
   function wireCloud() {
+    wireEditor();
     $('cloud-team').addEventListener('change', () => renderWorkers(state.engines || []));
     $('cloud-runs').addEventListener('click', async event => {
+      const stop = event.target.closest('[data-stop]');
+      if (stop) {
+        if (!confirm('Stop this stage and block its remaining steps? Partial edits may remain.')) return;
+        try {
+          await api('/rudra/api/workspaces/cancel', {method: 'POST', body: {id: stop.closest('details').dataset.runId}});
+          await refreshCloud();
+        } catch (error) {
+          toast(error.message, 'err');
+        }
+        return;
+      }
       const button = event.target.closest('[data-retry]');
       if (!button || !confirm('Repeat this stage and its remaining steps using current files? Review any partial changes first.')) return;
       button.disabled = true;

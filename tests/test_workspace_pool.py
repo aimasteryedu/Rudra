@@ -20,6 +20,40 @@ class WorkspacePoolTest(unittest.TestCase):
         self.fail(str(runs))
 
     @unittest.skipUnless(os.name == "posix", "Linux worker fixture")
+    def test_edit_conflict_and_stop(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            worker = root / "slow"
+            worker.write_text("#!/bin/sh\ntouch started\nsleep 30\n")
+            worker.chmod(0o700)
+            with patch.dict(os.environ, RUDRA_CODEX_BIN=str(worker)):
+                self.hub = WorkspaceHub(root, True)
+            try:
+                wid = self.hub.create({"name": "draft", "files": {"a.txt": "first"}})
+                self.wait_for(lambda rows: rows[0]["status"] == "done")
+                folder = self.hub.root / wid
+                (folder / "link").symlink_to(worker)
+                self.assertEqual(self.hub.files(wid), ["a.txt"])
+                for name in ("../outside", "link", ".git/config"):
+                    with self.assertRaises(ValueError):
+                        self.hub.document(wid, name)
+                change = self.hub.document(wid, "a.txt")
+                change["text"] = "new"
+                self.hub.document(wid, "a.txt", change)
+                with self.assertRaises(ValueError):
+                    self.hub.document(wid, "a.txt", change)
+                rid = self.hub.run({"workspace": wid, "prompt": "wait", "team": "coding"})
+                self.wait_for(lambda rows: (folder / "started").exists())
+                with self.assertRaises(ValueError):
+                    self.hub.document(wid, "a.txt")
+                self.hub.cancel(rid)
+                rows = self.wait_for(lambda rows: rows[0]["status"] == "blocked")
+                self.assertEqual(rows[2]["status"], "interrupted")
+                self.assertEqual(self.hub.document(wid, "a.txt")["text"], "new")
+            finally:
+                self.hub.close()
+
+    @unittest.skipUnless(os.name == "posix", "Linux worker fixture")
     def test_mixed_team_retry_and_credentials(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

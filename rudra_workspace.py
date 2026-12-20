@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import io
 import json
 import stat
@@ -50,6 +51,9 @@ class WorkspaceHub:
         self.root.mkdir(parents=True, exist_ok=True)
         self.db = data_dir / "workspaces.db"
         self.stop = threading.Event()
+        self.process_lock = threading.Lock()
+        self.processes = {}
+        self.cancelled = set()
         self.worker = os.environ.get("RUDRA_CODEX_BIN") or shutil.which("codex")
         self.workers = {"codex": self.worker}
         if os.environ.get("ANTHROPIC_API_KEY"):
@@ -173,6 +177,101 @@ class WorkspaceHub:
             if not member.is_dir():
                 members.append((member, name))
         return members
+
+    @contextmanager
+    def editable(self, wid):
+        if not isinstance(wid, str) or not re.fullmatch(r"[a-f0-9]{32}", wid):
+            raise ValueError("Choose a workspace.")
+        directory = self.root / wid
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if directory.is_symlink() or not directory.is_dir() or not db.execute(
+                "SELECT 1 FROM runs WHERE workspace=? AND kind='import' AND status='done'", (wid,)
+            ).fetchone():
+                raise ValueError("Workspace is not ready.")
+            if db.execute("SELECT 1 FROM runs WHERE workspace=? AND status='running'", (wid,)).fetchone():
+                raise ValueError("Wait for the current agent to finish.")
+            yield directory
+
+    def files(self, wid):
+        with self.editable(wid) as directory:
+            paths = []
+            for folder, dirs, names in os.walk(directory):
+                dirs[:] = [d for d in dirs if d.lower() not in (".git", "node_modules", ".venv")
+                           and not (Path(folder) / d).is_symlink()]
+                for name in names:
+                    path = Path(folder) / name
+                    if name.lower() != ".git" and not path.is_symlink() and path.is_file():
+                        paths.append(path.relative_to(directory).as_posix())
+                        if len(paths) > MAX_FILES:
+                            raise ValueError("Too many files to display.")
+            return sorted(paths)
+
+    def document(self, wid, name, update=None):
+        with self.editable(wid) as directory:
+            target = directory
+            for part in relative_file(name).parts:
+                target = target / part
+                if target.is_symlink() or target.resolve().parent != target.parent.resolve():
+                    raise ValueError("Links are not editable.")
+            if not target.resolve().is_relative_to(directory.resolve()):
+                raise ValueError("Invalid file path.")
+            if not target.is_file() or target.stat().st_size > 256 * 1024:
+                raise ValueError("Select an existing text file up to 256 KB.")
+            data = target.read_bytes()
+            if b"\0" in data:
+                raise ValueError("Binary files cannot be edited.")
+            text = data.decode("utf-8")
+            revision = hashlib.sha256(data).hexdigest()
+            if update is not None:
+                if update.get("revision") != revision:
+                    raise ValueError("This file changed. Copy your edits before reloading.")
+                text = update.get("text")
+                if not isinstance(text, str) or "\0" in text:
+                    raise ValueError("Invalid text.")
+                if b"\r\n" in data:
+                    text = text.replace("\r\n", "\n").replace("\n", "\r\n")
+                data = text.encode("utf-8")
+                if len(data) > 256 * 1024:
+                    raise ValueError("File exceeds 256 KB.")
+                temp = target.with_name(".rudra-" + uuid.uuid4().hex)
+                try:
+                    with temp.open("xb") as stream:
+                        stream.write(data)
+                        stream.flush()
+                        os.fsync(stream.fileno())
+                    temp.chmod(target.stat().st_mode & 0o777)
+                    temp.replace(target)
+                finally:
+                    temp.unlink(missing_ok=True)
+                revision = hashlib.sha256(data).hexdigest()
+            return {"text": text, "revision": revision}
+
+    def cancel(self, rid):
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT status FROM runs WHERE id=? AND kind='task'", (rid,)).fetchone()
+            if not row or row["status"] not in ("queued", "running"):
+                raise ValueError("This task is no longer active.")
+            if row["status"] == "running":
+                with self.process_lock:
+                    process = self.processes.get(rid)
+                    if not process or process.poll() is not None:
+                        raise ValueError("Stage is starting or finishing. Refresh and retry.")
+                    self.cancelled.add(rid)
+                    self.terminate(process)
+            else:
+                db.execute("UPDATE runs SET status='interrupted', result='Cancelled before start.' WHERE id=?", (rid,))
+
+    @staticmethod
+    def terminate(process):
+        if os.name == "posix":
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        else:
+            process.kill()
 
     def export(self, wid):
         if not re.fullmatch(r"[a-f0-9]{32}", wid):
@@ -371,18 +470,21 @@ class WorkspaceHub:
                     cwd=directory, env=env, stdin=subprocess.PIPE, stdout=log,
                     stderr=subprocess.STDOUT, start_new_session=os.name == "posix",
                 ) as job:
+                    with self.process_lock:
+                        self.processes[run["id"]] = job
                     try:
                         job.communicate(prompt.encode(), timeout=3600)
                     except subprocess.TimeoutExpired:
-                        if os.name == "posix":
-                            try:
-                                os.killpg(job.pid, signal.SIGKILL)
-                            except ProcessLookupError:
-                                pass
-                        else:
-                            job.kill()
+                        self.terminate(job)
                         job.wait()
                         raise
+                    finally:
+                        with self.process_lock:
+                            self.processes.pop(run["id"], None)
+                            cancelled = run["id"] in self.cancelled
+                            self.cancelled.discard(run["id"])
+                    if cancelled:
+                        return "interrupted", "Stopped by owner. Review partial edits before retrying."
                 if job.returncode == 0 and answer.is_file():
                     return "done", answer.read_text(encoding="utf-8", errors="replace")[-12000:]
                 log.seek(max(0, log.tell() - 12000))
