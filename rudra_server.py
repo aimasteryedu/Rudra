@@ -2480,8 +2480,9 @@ class RudraEngine:
                         if worker is None:
                             continue
                         try:
+                            _, team, *engines = s["route"].split(":")
                             worker.run({"workspace": s["target_node"], "prompt": prompt,
-                                        "team": s["route"].split(":", 1)[1]}, scheduled=True)
+                                        "team": team, "engines": engines or ["codex"]}, scheduled=True)
                             self.db.mark_schedule_run(sid, "queued")
                         except ValueError as exc:
                             self.db.mark_schedule_run(sid, str(exc))
@@ -3257,7 +3258,7 @@ def create_server(engine: RudraEngine, token: str, bind_host: str = "127.0.0.1",
                                 team = body.get("team", "solo")
                                 schedule = engine.db.add_schedule(
                                     f"{team.title()} · {body['prompt'][:50]}", body["prompt"],
-                                    "workspace:" + team, interval, body["workspace"])
+                                    ":".join(["workspace", team, *body.get("engines", ["codex"])]), interval, body["workspace"])
                                 engine.db.mark_schedule_run(schedule["id"], "queued")
                         self._send_json(202, {"id": item})
                     except ValueError as exc:

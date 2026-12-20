@@ -20,6 +20,49 @@ class WorkspacePoolTest(unittest.TestCase):
         self.fail(str(runs))
 
     @unittest.skipUnless(os.name == "posix", "Linux worker fixture")
+    def test_mixed_team_retry_and_credentials(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            claude = root / "claude"
+            codex = root / "codex"
+            claude.write_text("""#!/bin/sh
+set -e
+test "$1" = "-p"
+test "$ANTHROPIC_API_KEY" = "test-a"
+test -z "$OPENAI_API_KEY"
+cat >/dev/null
+echo claude >> history
+echo planning-result
+""")
+            codex.write_text("""#!/bin/sh
+set -e
+test "$OPENAI_API_KEY" = "test-o"
+test -z "$ANTHROPIC_API_KEY"
+grep -q planning-result
+echo codex >> history
+if [ ! -f retry ]; then touch retry; exit 1; fi
+echo implemented
+""")
+            for tool in (claude, codex):
+                tool.chmod(0o700)
+            with patch.dict(os.environ, RUDRA_CLAUDE_BIN=str(claude), RUDRA_CODEX_BIN=str(codex),
+                            ANTHROPIC_API_KEY="test-a", OPENAI_API_KEY="test-o"):
+                self.hub = WorkspaceHub(root, True)
+                try:
+                    wid = self.hub.create({"name": "mixed"})
+                    self.wait_for(lambda rows: rows[0]["status"] == "done")
+                    self.hub.run({"workspace": wid, "prompt": "build", "team": "coding",
+                                  "engines": ["claude", "codex", "claude"]})
+                    rows = self.wait_for(lambda rows: rows[0]["status"] == "blocked")
+                    self.assertEqual(rows[1]["engine"], "codex")
+                    self.hub.retry(rows[1]["id"])
+                    self.wait_for(lambda rows: rows[0]["status"] == "done")
+                    history = (self.hub.root / wid / "history").read_text().splitlines()
+                    self.assertEqual(history, ["claude", "codex", "codex", "claude"])
+                finally:
+                    self.hub.close()
+
+    @unittest.skipUnless(os.name == "posix", "Linux worker fixture")
     def test_parallel_projects_and_retry(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)

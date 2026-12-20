@@ -18,7 +18,11 @@ Use Windows 11 x64 with App Installer (winget) and internet access. Setup checks
 
 In Hub → Cloud Workspaces, import a project, choose a team and select Run once, Hourly, Daily or Weekly. Recurring jobs start immediately. Use the schedule list to pause, resume or delete future runs. A busy workspace skips the repeat. A failed stage blocks downstream stages of that run.
 
-The Linux worker uses separate, sequential Codex CLI invocations in the same project. Coding runs planning, implementation and review. Business runs analysis, preparation of local files and audit. Each stage receives the recent successful workspace results. These are instructions for a shared worker with workspace-write permissions. External delivery, CRM connections and live business transactions require separate integrations. Repeating work requires the configured hub and worker to stay online. Each stage can consume model quota.
+Choose Codex or Claude Code for each stage in Cloud Workspaces. Recurring jobs and retries retain the selections. Older runs default to Codex. Changing providers shares the workspace context and recent successful results with the selected provider.
+
+To enable Claude Code, install its CLI for the Linux service account, set RUDRA_CLOUD_WORKER=1, RUDRA_CLAUDE_BIN and ANTHROPIC_API_KEY in the private service environment, then restart the service. Claude runs in bare print mode with file search, read and editing tools. Choose Codex for stages that need shell commands or test execution. Use trusted workspaces and a dedicated service account.
+
+The Linux worker uses separate, sequential CLI invocations in the same project. Coding runs planning, implementation and review. Business runs analysis, preparation of local files and audit. Each stage receives the recent successful workspace results. Codex runs with workspace-write permissions. External delivery, CRM connections and live business transactions require separate integrations. Repeating work requires the configured hub and worker to stay online. Each stage can consume model quota.
 
 ## Clone
 

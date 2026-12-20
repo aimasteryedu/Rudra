@@ -324,6 +324,21 @@
     container.innerHTML = runs.length ? (heading ? `<h3>${esc(heading)}</h3>` : '') + markup : '';
   }
 
+  function renderWorkers(engines) {
+    const roles = {
+      solo: ['Worker'], coding: ['Planner', 'Developer', 'Reviewer'],
+      business: ['Analyst', 'Operator', 'Auditor'],
+    }[$('cloud-team').value];
+    const container = $('cloud-engines');
+    const key = JSON.stringify([roles, engines]);
+    if (container.dataset.layout === key) return;
+    container.dataset.layout = key;
+    const options = engines.map(name =>
+      `<option value="${esc(name)}">${name === 'claude' ? 'Claude Code' : 'Codex'}</option>`).join('');
+    container.innerHTML = engines.length ? roles.map(role =>
+      `<label>${role}<select class="input">${options}</select></label>`).join('') : '';
+  }
+
   async function refreshCloud() {
     try {
       const cloud = await api('/rudra/api/workspaces');
@@ -331,16 +346,19 @@
       const current = select.value;
       select.innerHTML = cloud.workspaces.map(w => `<option value="${esc(w.id)}">${esc(w.name)}</option>`).join('');
       if (cloud.workspaces.some(w => w.id === current)) select.value = current;
+      state.engines = cloud.engines || [];
+      renderWorkers(state.engines);
       $('cloud-worker').textContent = cloud.worker_ready ? `${cloud.active} of ${cloud.slots} workspace slots active` : 'VPS worker unavailable';
       $('cloud-submit').disabled = !cloud.worker_ready || !cloud.workspaces.length;
       const names = new Map(cloud.workspaces.map(w => [w.id, w.name]));
-      renderRuns($('cloud-runs'), cloud.runs.map(run => ({ ...run, workspaceName: names.get(run.workspace) })));
+      renderRuns($('cloud-runs'), cloud.runs.map(run => ({ ...run, workspaceName: [names.get(run.workspace), run.kind === 'task' && run.engine].filter(Boolean).join(' · ') })));
     } catch (e) {
       $('cloud-worker').textContent = e.message;
     }
   }
 
   function wireCloud() {
+    $('cloud-team').addEventListener('change', () => renderWorkers(state.engines || []));
     $('cloud-runs').addEventListener('click', async event => {
       const button = event.target.closest('[data-retry]');
       if (!button || !confirm('Repeat this stage and its remaining steps using current files? Review any partial changes first.')) return;
@@ -411,6 +429,7 @@
       event.preventDefault();
       try {
         await api('/rudra/api/workspaces/run', { method: 'POST', body: {
+          engines: Array.from($('cloud-engines').querySelectorAll('select'), select => select.value),
           workspace: $('cloud-project').value, team: $('cloud-team').value, interval: Number($('cloud-repeat').value), prompt: $('cloud-prompt').value,
         } });
         $('cloud-prompt').value = '';

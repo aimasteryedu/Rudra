@@ -51,6 +51,10 @@ class WorkspaceHub:
         self.db = data_dir / "workspaces.db"
         self.stop = threading.Event()
         self.worker = os.environ.get("RUDRA_CODEX_BIN") or shutil.which("codex")
+        self.workers = {"codex": self.worker}
+        if os.environ.get("ANTHROPIC_API_KEY"):
+            self.workers["claude"] = shutil.which(os.environ.get("RUDRA_CLAUDE_BIN") or "claude")
+        self.workers = {name: path for name, path in self.workers.items() if path and worker_enabled}
         self.enabled = worker_enabled
         self.slots = int(os.environ.get("RUDRA_WORKSPACE_SLOTS", "2")) if worker_enabled else 1
         if not 1 <= self.slots <= 8:
@@ -78,6 +82,9 @@ class WorkspaceHub:
                 CREATE INDEX IF NOT EXISTS run_queue ON runs(status, workspace);
                 CREATE UNIQUE INDEX IF NOT EXISTS active_workspace ON runs(workspace)
                     WHERE status='running';
+                CREATE TABLE IF NOT EXISTS assignments (
+                    run TEXT PRIMARY KEY REFERENCES runs(id), engine TEXT NOT NULL
+                );
                 CREATE TABLE IF NOT EXISTS retries (
                     original TEXT PRIMARY KEY REFERENCES runs(id),
                     replacement TEXT UNIQUE NOT NULL REFERENCES runs(id)
@@ -112,9 +119,10 @@ class WorkspaceHub:
             return {
                 "slots": self.slots,
                 "active": db.execute("SELECT COUNT(*) FROM runs WHERE status='running'").fetchone()[0],
-                "worker_ready": bool(self.enabled and self.worker),
+                "engines": list(self.workers),
+                "worker_ready": bool(self.workers),
                 "workspaces": [dict(row) for row in db.execute("SELECT id, name, repo FROM workspaces ORDER BY rowid DESC")],
-                "runs": [dict(row) for row in db.execute("SELECT r.*, t.replacement FROM runs r LEFT JOIN retries t ON t.original=r.id ORDER BY r.rowid DESC LIMIT 100")],
+                "runs": [dict(row) for row in db.execute("SELECT r.*, t.replacement, coalesce(a.engine,'codex') AS engine FROM runs r LEFT JOIN assignments a ON a.run=r.id LEFT JOIN retries t ON t.original=r.id ORDER BY r.rowid DESC LIMIT 100")],
             }
 
     def create(self, body):
@@ -194,7 +202,7 @@ class WorkspaceHub:
 
     def run(self, body, scheduled=False):
         wid, prompt = str(body.get("workspace", "")), str(body.get("prompt", "")).strip()
-        if not self.enabled or not self.worker:
+        if not self.workers:
             raise ValueError("The VPS coding worker is unavailable.")
         if not 1 <= len(prompt) <= 16000:
             raise ValueError("Enter a task up to 16,000 characters.")
@@ -210,16 +218,26 @@ class WorkspaceHub:
             ).fetchone():
                 raise ValueError("Skipped while workspace busy")
             team = body.get("team", "solo")
+            engines = body.get("engines", ["codex"])
+            count = len(TEAMS.get(str(team), [])) or 1
+            if not isinstance(engines, list) or len(engines) not in (1, count) or any(
+                not isinstance(engine, str) or engine not in self.workers for engine in engines
+            ):
+                raise ValueError("Select an available worker for each stage.")
+            if len(engines) == 1:
+                engines = engines * count
             if team == "solo":
                 db.execute("INSERT INTO runs VALUES (?,?,?,'queued','','task')", (rid, wid, prompt))
+                db.execute("INSERT INTO assignments VALUES (?,?)", (rid, engines[0]))
             elif isinstance(team, str) and team in TEAMS:
                 previous = None
-                for role, instruction in TEAMS[team]:
+                for (role, instruction), engine in zip(TEAMS[team], engines):
                     stage = uuid.uuid4().hex if previous else rid
                     task = f"[{role}] {instruction}\nTeam objective: {prompt}"
                     db.execute("INSERT INTO runs VALUES (?,?,?,?,'','task')",
                                (stage, wid, task, "waiting" if previous else "queued"))
                     db.execute("INSERT INTO handoffs VALUES (?,?)", (stage, previous))
+                    db.execute("INSERT INTO assignments VALUES (?,?)", (stage, engine))
                     previous = stage
             else:
                 raise ValueError("Choose a supported team.")
@@ -227,7 +245,7 @@ class WorkspaceHub:
 
     def retry(self, run_id):
         """Queue a fresh attempt and its unfinished successors, preserving prior results."""
-        if not self.enabled or not self.worker:
+        if not self.workers:
             raise ValueError("The VPS coding worker is unavailable.")
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -241,7 +259,8 @@ class WorkspaceHub:
                     UNION ALL
                     SELECT h.run, depth+1 FROM remaining JOIN handoffs h ON h.predecessor=remaining.id
                 )
-                SELECT r.* FROM remaining JOIN runs r ON r.id=remaining.id ORDER BY depth
+                SELECT r.*, coalesce(a.engine,'codex') AS engine FROM remaining JOIN runs r ON r.id=remaining.id
+                LEFT JOIN assignments a ON a.run=r.id ORDER BY depth
             """, (run_id,)).fetchall()
             if not stages:
                 raise ValueError("Choose a failed or interrupted task.")
@@ -256,6 +275,9 @@ class WorkspaceHub:
                 db.execute("INSERT INTO runs VALUES (?,?,?,?,'','task')",
                            (rid, wid, stage["prompt"], "waiting" if previous else "queued"))
                 db.execute("INSERT INTO handoffs VALUES (?,?)", (rid, previous))
+                if stage["engine"] not in self.workers:
+                    raise ValueError("Restore the original worker before retrying.")
+                db.execute("INSERT INTO assignments VALUES (?,?)", (rid, stage["engine"]))
                 previous = rid
             db.execute("INSERT INTO retries VALUES (?,?)", (run_id, first))
             return first
@@ -273,7 +295,8 @@ class WorkspaceHub:
                 AND id IN (SELECT h.run FROM handoffs h JOIN runs r ON r.id=h.predecessor
                            WHERE r.status='done')""")
             row = db.execute("""
-                SELECT q.* FROM runs q WHERE q.status='queued'
+                SELECT q.*, coalesce(a.engine,'codex') AS engine FROM runs q
+                LEFT JOIN assignments a ON a.run=q.id WHERE q.status='queued'
                 AND NOT EXISTS (SELECT 1 FROM runs active
                                 WHERE active.workspace=q.workspace AND active.status='running')
                 ORDER BY q.rowid LIMIT 1
@@ -317,7 +340,8 @@ class WorkspaceHub:
                         target.write_text(content, encoding="utf-8")
             staging.rename(directory)
             return "done", "Workspace ready."
-        if not self.worker or not self.enabled:
+        worker = self.workers.get(run["engine"])
+        if not worker:
             return "error", "The VPS coding worker is unavailable."
         context = json.dumps([dict(row) for row in reversed(previous)], ensure_ascii=False)
         prompt = (
@@ -326,15 +350,24 @@ class WorkspaceHub:
             f"Historical runs:\n{context}\n\nCurrent request:\n{run['prompt']}"
         )
         # Keep hub settings and provider keys out of the coding worker's environment.
-        allow = {"HOME", "PATH", "LANG", "LC_ALL", "TMPDIR", "TERM", "OPENAI_API_KEY", "CODEX_HOME"}
+        allow = {"HOME", "PATH", "LANG", "LC_ALL", "TMPDIR", "TERM"}
+        if run["engine"] == "claude":
+            allow.add("ANTHROPIC_API_KEY")
+        else:
+            allow.update(("OPENAI_API_KEY", "CODEX_HOME"))
         env = {k: v for k, v in os.environ.items() if k in allow}
         output = self.root / (run["id"] + ".result")
         answer = self.root / (run["id"] + ".answer")
+        if run["engine"] == "claude":
+            command = [worker, "-p", "--bare", "--no-session-persistence", "--output-format", "text",
+                       "--tools", "Read,Glob,Grep,Edit,Write", "--permission-mode", "acceptEdits"]
+        else:
+            command = [worker, "-a", "never", "exec", "--sandbox", "workspace-write",
+                       "--skip-git-repo-check", "--output-last-message", str(answer), "-"]
         try:
             with output.open("w+b") as log:
                 with subprocess.Popen(
-                    [self.worker, "-a", "never", "exec", "--sandbox", "workspace-write",
-                     "--skip-git-repo-check", "--output-last-message", str(answer), "-"],
+                    command,
                     cwd=directory, env=env, stdin=subprocess.PIPE, stdout=log,
                     stderr=subprocess.STDOUT, start_new_session=os.name == "posix",
                 ) as job:
