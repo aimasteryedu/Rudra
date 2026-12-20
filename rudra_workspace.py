@@ -67,6 +67,7 @@ class WorkspaceHub:
             self.workers["claude"] = shutil.which(os.environ.get("RUDRA_CLAUDE_BIN") or "claude")
         self.installed = {name: path for name, path in self.workers.items() if path}
         self.workers = self.installed.copy() if worker_enabled else {}
+        self.quota_backup = os.getenv("RUDRA_QUOTA_BACKUP", "").strip()
         self.enabled = worker_enabled
         self.slots = int(os.environ.get("RUDRA_WORKSPACE_SLOTS", "2")) if worker_enabled else 1
         if not 1 <= self.slots <= 8:
@@ -621,6 +622,33 @@ class WorkspaceHub:
             output.unlink(missing_ok=True)
             answer.unlink(missing_ok=True)
 
+    def execute_with_backup(self, run):
+        status, result = self.execute(run)
+        backup = self.quota_backup
+        if (status != "error" or run["kind"] != "task" or backup not in self.workers
+                or backup == run["engine"] or self.stop.is_set()):
+            return status, result
+        # Accept a terminal CLI quota diagnostic only. Never replay business actions.
+        lines = result.strip().splitlines()
+        if not lines or not re.fullmatch(
+                r'(?:error:\s*)?(?:insufficient_quota|quota_exceeded|usage_limit_reached|'
+                r'you have exceeded your daily quota|you.ve hit your usage limit)[.!]?',
+                lines[-1].strip(), re.I):
+            return status, result
+        with self.connect() as db:
+            profile = db.execute("SELECT role FROM machines WHERE run=?", (run["id"],)).fetchone()
+            if not profile or profile["role"] not in ("Planner", "Developer", "Reviewer"):
+                return status, result
+            note = f'{run["engine"]} quota exhausted. Continuing with {backup}.'
+            db.execute("UPDATE assignments SET engine=? WHERE run=?", (backup, run["id"]))
+            db.execute("UPDATE runs SET result=? WHERE id=?", (note, run["id"]))
+        resumed = dict(run, engine=backup)
+        resumed["prompt"] = ("A prior worker ran out of quota. Inspect existing changes first. "
+                             "Continue unfinished work only. Do not repeat external actions.\n"
+                             + run["prompt"])
+        status, text = self.execute(resumed)
+        return status, note + "\n" + text
+
     def loop(self):
         while not self.stop.is_set():
             run = self.claim()
@@ -628,7 +656,7 @@ class WorkspaceHub:
                 self.stop.wait(1)
                 continue
             try:
-                status, result = self.execute(run)
+                status, result = self.execute_with_backup(run)
             except subprocess.TimeoutExpired:
                 status, result = "interrupted", "The operation timed out. Review the workspace before continuing."
             except (OSError, ValueError, RuntimeError, zipfile.BadZipFile, subprocess.CalledProcessError) as exc:

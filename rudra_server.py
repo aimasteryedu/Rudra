@@ -38,6 +38,7 @@ import sqlite3
 import subprocess
 import sys
 import threading
+import tempfile
 import time
 import tomllib
 import urllib.error
@@ -46,6 +47,30 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable
+
+_speech_lock = threading.Lock()
+
+
+def piper_audio(text):
+    if not text.strip() or not _speech_lock.acquire(blocking=False):
+        raise ValueError("Empty text or speech busy")
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            wav = Path(tmp) / "voice.wav"
+            subprocess.run([os.getenv("RUDRA_PIPER_BIN", "piper"), "-m",
+                            os.environ["RUDRA_PIPER_MODEL"], "-f", str(wav)],
+                           input=text[:2000].encode("utf-8"), stdout=subprocess.DEVNULL,
+                           stderr=subprocess.DEVNULL, timeout=40, check=True,
+                           env={**os.environ, "PYTHONUTF8": "1"})
+            if not 44 < wav.stat().st_size <= 12 * 1024 * 1024:
+                raise ValueError("Invalid voice size")
+            data = wav.read_bytes()
+            if data[:4] != b"RIFF" or data[8:12] != b"WAVE":
+                raise ValueError("Invalid WAV")
+            return data
+    finally:
+        _speech_lock.release()
+
 
 # ---------- Paths & Platform ----------
 
@@ -3128,7 +3153,7 @@ def create_server(engine: RudraEngine, token: str, bind_host: str = "127.0.0.1",
                 elif path == "/rudra/api/schedules":
                     self._send_json(200, {"schedules": engine.db.list_schedules()})
                 elif path == "/rudra/api/team":
-                    self._send_json(200, {**workspace.team_state(), "local": self._local_request() and IS_WINDOWS, "speech": bool(os.getenv("RUDRA_SPEECH_URL"))})
+                    self._send_json(200, {**workspace.team_state(), "local": self._local_request() and IS_WINDOWS, "speech": bool(os.getenv("RUDRA_SPEECH_URL") or os.getenv("RUDRA_PIPER_MODEL"))})
                 elif path == "/rudra/api/workspaces":
                     self._send_json(200, workspace.snapshot())
                 elif path in ("/rudra/api/workspaces/files", "/rudra/api/workspaces/document"):
@@ -3257,26 +3282,30 @@ def create_server(engine: RudraEngine, token: str, bind_host: str = "127.0.0.1",
                 body = self._read_json(12 * 1024 * 1024) if path == "/rudra/api/workspaces" else self._read_json()
                 if path == "/rudra/api/team/speech":
                     try:
-                        url = os.environ.get("RUDRA_SPEECH_URL", "")
-                        address = urlsplit(url)
-                        if address.scheme != "http" or address.hostname not in ("localhost", "127.0.0.1", "::1"):
-                            raise ValueError("Configure a local speech endpoint.")
-                        payload = json.dumps({"input": str(body.get("text", ""))[:2000],
-                                              "model": os.getenv("RUDRA_SPEECH_MODEL", "kokoro"),
-                                              "voice": os.getenv("RUDRA_SPEECH_VOICE", "af_heart"),
-                                              "response_format": "mp3"}).encode()
-                        request = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
-                        with urllib.request.urlopen(request, timeout=40) as response:
-                            audio = response.read(12 * 1024 * 1024 + 1)
-                            if not audio or len(audio) > 12 * 1024 * 1024:
-                                raise ValueError("Invalid speech response.")
+                        local_voice = bool(os.getenv("RUDRA_PIPER_MODEL"))
+                        if local_voice:
+                            audio = piper_audio(str(body.get("text", "")))
+                        else:
+                            url = os.environ.get("RUDRA_SPEECH_URL", "")
+                            address = urlsplit(url)
+                            if address.scheme != "http" or address.hostname not in ("localhost", "127.0.0.1", "::1"):
+                                raise ValueError("Configure a local speech endpoint.")
+                            payload = json.dumps({"input": str(body.get("text", ""))[:2000],
+                                                  "model": os.getenv("RUDRA_SPEECH_MODEL", "kokoro"),
+                                                  "voice": os.getenv("RUDRA_SPEECH_VOICE", "af_heart"),
+                                                  "response_format": "mp3"}).encode()
+                            request = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
+                            with urllib.request.urlopen(request, timeout=40) as response:
+                                audio = response.read(12 * 1024 * 1024 + 1)
+                                if not audio or len(audio) > 12 * 1024 * 1024:
+                                    raise ValueError("Invalid speech response.")
                         self.send_response(200)
-                        self.send_header("Content-Type", "audio/mpeg")
+                        self.send_header("Content-Type", "audio/wav" if local_voice else "audio/mpeg")
                         self.send_header("Content-Length", str(len(audio)))
                         self.send_header("Cache-Control", "no-store")
                         self.end_headers()
                         self.wfile.write(audio)
-                    except (ValueError, OSError):
+                    except (ValueError, OSError, subprocess.SubprocessError):
                         self._send_json(502, {"error": "Local speech service unavailable."})
                 elif path in ("/rudra/api/team/config", "/rudra/api/team/login", "/rudra/api/team/enable"):
                     try:
