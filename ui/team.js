@@ -31,7 +31,7 @@ function createTeamRoom(api, toast) {
       const data=await api('/rudra/api/team/apps'+(refresh?'?refresh=1':''));
       apps=data.apps;
       document.dispatchEvent(new CustomEvent('orbitInventory',{detail:data}));
-      el('host').textContent=data.platform+' host · '+apps.length+' apps';
+      el('host').textContent=data.platform+' host · '+apps.length+' apps'+(data.partial?' · Partial scan, retry Scan':'');
       if(selectedApp)choose(apps.find(a=>a.id===selectedApp.id));
       if(!results.hidden)search();
       mark();

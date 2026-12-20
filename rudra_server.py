@@ -2993,7 +2993,7 @@ def _windows_apps():
             [str(shell), "-NoLogo", "-NonInteractive", "-NoProfile", "-Command",
              "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); "
              "Get-StartApps | Select-Object -ExpandProperty Name | ConvertTo-Json -Compress"],
-            capture_output=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW, check=True,
+            capture_output=True, timeout=60, creationflags=subprocess.CREATE_NO_WINDOW, check=True,
         )
         names = json.loads(result.stdout.decode("utf-8-sig"))
         for name in names if isinstance(names, list) else [names]:
@@ -3101,6 +3101,8 @@ class AppInventory:
                     uid = hashlib.sha256((platform + ":" + key).encode()).hexdigest()[:16]
                     apps[key] = {"id": uid, "name": name[:160], "source": source}
             self.data = {"platform": platform, "apps": [apps[k] for k in sorted(apps)]}
+            if IS_WINDOWS and not any(a["source"] == "Start menu" for a in apps.values()):
+                self.data["partial"] = True
             self.updated = time.monotonic()
             return self.data
 

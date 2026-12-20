@@ -7,7 +7,7 @@ function setupStudio(api, switchView) {
   const stars=Array.from({length:460},()=>[Math.random(),Math.random(),Math.random()]);
   function inventory(data){
     apps=data.apps;
-    get('orbit-readout').textContent=apps.length+' apps in orbit ↗';
+    get('orbit-readout').textContent=apps.length+(data.partial?' apps · Partial scan ↗':' apps in orbit ↗');
     dirty=true;
   }
   api('/rudra/api/team/apps').then(inventory).catch(()=>{});
