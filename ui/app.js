@@ -133,6 +133,7 @@
     document.querySelectorAll('.nav-btn, .m-btn').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
     document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${view}`));
     const titles = {
+      team: 'Team room',
       deck: 'RUDRA-AI Command Deck',
       'rudra-eye': 'Rudra EYE · 3D Co-Pilot',
       hub: '24/7 Hub, Nodes & Mobile App',
@@ -148,6 +149,7 @@
     if (view === 'safety') { loadNotes(); loadConsent(); }
     if (view === 'voice') { loadSpeechModels(); loadMcpStatus(); }
     if (view === 'doctor') { runDoctor(); loadRawToml(); }
+    window.teamRoom?.activate(view === 'team');
     if (view === 'hub') { loadHub(); refreshCloud(); }
   }
 
@@ -335,8 +337,8 @@
     const key = JSON.stringify([roles, engines]);
     if (container.dataset.layout === key) return;
     container.dataset.layout = key;
-    const options = engines.map(name =>
-      `<option value="${esc(name)}">${name === 'claude' ? 'Claude Code' : 'Codex'}</option>`).join('');
+    const options = '<option value="">Team profile</option>' + engines.map(name =>
+      `<option value="${esc(name)}">${workerNames[name] || name}</option>`).join('');
     container.innerHTML = engines.length ? roles.map(role =>
       `<label>${role}<select class="input">${options}</select></label>`).join('') : '';
   }
@@ -1079,6 +1081,7 @@
   }
 
   function wire() {
+    window.teamRoom = createTeamRoom(api, toast);
     wireCloud();
     document.querySelectorAll('.nav-btn, .m-btn').forEach((b) => b.addEventListener('click', () => switchView(b.dataset.view)));
     setCpKind('openai');

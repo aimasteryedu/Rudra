@@ -32,6 +32,9 @@ TEAMS = {
     ],
 }
 
+ROLES = ["Assistant"] + [role for team in TEAMS.values() for role, _ in team]
+CLIENTS = {"codex": ["login"], "claude": ["auth", "login"], "gemini": [], "agy": []}
+
 MAX_ARCHIVE_BYTES = 8 * 1024 * 1024
 MAX_PROJECT_BYTES = 32 * 1024 * 1024
 MAX_FILES = 3000
@@ -55,10 +58,15 @@ class WorkspaceHub:
         self.processes = {}
         self.cancelled = set()
         self.worker = os.environ.get("RUDRA_CODEX_BIN") or shutil.which("codex")
-        self.workers = {"codex": self.worker}
-        if os.environ.get("ANTHROPIC_API_KEY"):
+        self.image = os.environ.get("RUDRA_AGENT_IMAGE", "")
+        self.podman = shutil.which("podman") if self.image and os.name == "posix" and os.getuid() else None
+        self.workers = {"codex": shutil.which(self.worker) if self.worker else None}
+        for name in ("gemini", "agy"):
+            self.workers[name] = shutil.which(os.environ.get(f"RUDRA_{name.upper()}_BIN") or name)
+        if os.name == "nt" or os.environ.get("ANTHROPIC_API_KEY") or os.getenv("RUDRA_CLAUDE_LOGIN") == "1":
             self.workers["claude"] = shutil.which(os.environ.get("RUDRA_CLAUDE_BIN") or "claude")
-        self.workers = {name: path for name, path in self.workers.items() if path and worker_enabled}
+        self.installed = {name: path for name, path in self.workers.items() if path}
+        self.workers = self.installed.copy() if worker_enabled else {}
         self.enabled = worker_enabled
         self.slots = int(os.environ.get("RUDRA_WORKSPACE_SLOTS", "2")) if worker_enabled else 1
         if not 1 <= self.slots <= 8:
@@ -86,6 +94,13 @@ class WorkspaceHub:
                 CREATE INDEX IF NOT EXISTS run_queue ON runs(status, workspace);
                 CREATE UNIQUE INDEX IF NOT EXISTS active_workspace ON runs(workspace)
                     WHERE status='running';
+                CREATE TABLE IF NOT EXISTS preferences (id INTEGER PRIMARY KEY, engine TEXT NOT NULL);
+                CREATE TABLE IF NOT EXISTS employees (
+                    id TEXT PRIMARY KEY, name TEXT NOT NULL, engine TEXT DEFAULT '',
+                    cpu INTEGER DEFAULT 2, ram INTEGER DEFAULT 4096, isolated INTEGER DEFAULT 0);
+                CREATE TABLE IF NOT EXISTS machines (
+                    run TEXT PRIMARY KEY REFERENCES runs(id), role TEXT NOT NULL, name TEXT NOT NULL,
+                    cpu INTEGER, ram INTEGER, isolated INTEGER);
                 CREATE TABLE IF NOT EXISTS assignments (
                     run TEXT PRIMARY KEY REFERENCES runs(id), engine TEXT NOT NULL
                 );
@@ -98,6 +113,8 @@ class WorkspaceHub:
                     predecessor TEXT REFERENCES runs(id)
                 );
             """)
+            db.executemany("INSERT OR IGNORE INTO employees(id,name) VALUES (?,?)",
+                           [(role, role) for role in ROLES])
             db.execute("UPDATE runs SET status='interrupted', result='Worker stopped. Review the workspace before continuing.' WHERE status='running'")
         self.threads = [threading.Thread(target=self.loop, name=f"workspace-{slot}", daemon=True)
                         for slot in range(self.slots)]
@@ -106,6 +123,10 @@ class WorkspaceHub:
 
     def close(self):
         self.stop.set()
+        with self.process_lock:
+            for process in self.processes.values():
+                if process.poll() is None:
+                    self.terminate(process)
         for thread in self.threads:
             thread.join(timeout=1)
         if os.name == "posix" and all(not thread.is_alive() for thread in self.threads):
@@ -118,6 +139,78 @@ class WorkspaceHub:
             db.execute("PRAGMA foreign_keys=ON")
             yield db
 
+    def team_state(self):
+        with self.connect() as db:
+            profiles = [dict(row) for row in db.execute("SELECT * FROM employees ORDER BY rowid")]
+            default = db.execute("SELECT engine FROM preferences WHERE id=1").fetchone()
+        return {"agents": profiles, "default": default[0] if default else "",
+                "engines": list(self.workers), "containers": bool(self.podman),
+                "clients": [name for name in CLIENTS if shutil.which(name)]}
+
+    def configure(self, body):
+        engine = body.get("engine", "")
+        if not isinstance(engine, str) or (engine and engine not in self.workers):
+            raise ValueError("Select an available CLI.")
+        with self.connect() as db:
+            if body.get("id") == "default":
+                db.execute("INSERT OR REPLACE INTO preferences VALUES (1,?)", (engine,))
+                return
+            role = str(body.get("id", ""))
+            if role not in ROLES:
+                raise ValueError("Unknown role.")
+            name = str(body.get("name", "")).strip()
+            cpu = int(str(body.get("cpu", 2)))
+            ram = int(str(body.get("ram", 4096)))
+            isolated = body.get("isolated") is True
+            if not 1 <= len(name) <= 32 or not 1 <= cpu <= 16 or not 512 <= ram <= 32768:
+                raise ValueError("Use a name, 1–16 CPUs and 512–32768 MB RAM.")
+            if isolated and not self.podman:
+                raise ValueError("Configure rootless Podman and RUDRA_AGENT_IMAGE first.")
+            db.execute("UPDATE employees SET name=?,engine=?,cpu=?,ram=?,isolated=? WHERE id=?",
+                       (name, engine, cpu, ram, isolated, role))
+
+    def resolve_engines(self, body):
+        explicit = body.get("engines")
+        if explicit is not None and (not isinstance(explicit, list) or "" not in explicit):
+            return explicit
+        state = self.team_state()
+        profiles = {a["id"]: a for a in state["agents"]}
+        team = str(body.get("team", "solo"))
+        roles = [role for role, _ in TEAMS.get(team, [])] or [str(body.get("role", "Assistant"))]
+        if any(role not in profiles for role in roles):
+            raise ValueError("Unknown team role.")
+        default = state["default"] or next(iter(self.workers), "codex")
+        resolved = [profiles[role]["engine"] or default for role in roles]
+        if explicit is None:
+            return resolved
+        if len(explicit) != len(roles):
+            raise ValueError("Choose a worker for each role.")
+        return [choice or fallback for choice, fallback in zip(explicit, resolved)]
+
+    def assign(self, db, rid, engine, role):
+        db.execute("INSERT INTO assignments VALUES (?,?)", (rid, engine))
+        db.execute("""INSERT INTO machines SELECT ?,id,name,cpu,ram,isolated
+                      FROM employees WHERE id=?""", (rid, role))
+
+    def machine_command(self, machine, directory, command, env, rid):
+        if not self.podman:
+            raise ValueError("Isolated execution unavailable. Restore the configured container runtime.")
+        home = self.root.parent / "agent-homes" / machine["role"]
+        home.mkdir(parents=True, exist_ok=True, mode=0o700)
+        command[0] = Path(command[0]).name
+        if command[0] == "codex" and "--output-last-message" in command:
+            index = command.index("--output-last-message")
+            del command[index:index+2]
+        options = [self.podman, "run", "--rm", "-i", "--name", "rudra-" + rid,
+                   "--userns=keep-id", "--cap-drop=all", "--security-opt=no-new-privileges",
+                   "--pids-limit=256", "--cpus", str(machine["cpu"]), "--memory", f"{machine['ram']}m",
+                   "-v", f"{directory.resolve()}:/project:rw", "-w", "/project",
+                   "-v", f"{home.resolve()}:/home/agent:rw", "-e", "HOME=/home/agent"]
+        for key in ("ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY"):
+            if key in env:
+                options.extend(["-e", key])
+        return options + [self.image] + command
+
     def snapshot(self):
         with self.connect() as db:
             return {
@@ -126,7 +219,7 @@ class WorkspaceHub:
                 "engines": list(self.workers),
                 "worker_ready": bool(self.workers),
                 "workspaces": [dict(row) for row in db.execute("SELECT id, name, repo FROM workspaces ORDER BY rowid DESC")],
-                "runs": [dict(row) for row in db.execute("SELECT r.*, t.replacement, coalesce(a.engine,'codex') AS engine FROM runs r LEFT JOIN assignments a ON a.run=r.id LEFT JOIN retries t ON t.original=r.id ORDER BY r.rowid DESC LIMIT 100")],
+                "runs": [dict(row) for row in db.execute("SELECT r.*, m.role, m.name AS agent, m.isolated, t.replacement, coalesce(a.engine,'codex') AS engine FROM runs r LEFT JOIN machines m ON m.run=r.id LEFT JOIN assignments a ON a.run=r.id LEFT JOIN retries t ON t.original=r.id ORDER BY r.rowid DESC LIMIT 100")],
             }
 
     def create(self, body):
@@ -258,20 +351,29 @@ class WorkspaceHub:
                     process = self.processes.get(rid)
                     if not process or process.poll() is not None:
                         raise ValueError("Stage is starting or finishing. Refresh and retry.")
-                    self.cancelled.add(rid)
                     self.terminate(process)
+                    self.cancelled.add(rid)
             else:
                 db.execute("UPDATE runs SET status='interrupted', result='Cancelled before start.' WHERE id=?", (rid,))
 
-    @staticmethod
-    def terminate(process):
+    def terminate(self, process):
+        if getattr(process, "container_name", None):
+            try:
+                subprocess.run([self.podman, "rm", "-f", process.container_name],
+                               timeout=15, capture_output=True, check=True)
+            except subprocess.SubprocessError as exc:
+                if process.poll() is None:
+                    raise ValueError("Container shutdown could not be verified.") from exc
         if os.name == "posix":
             try:
                 os.killpg(process.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
         else:
-            process.kill()
+            subprocess.run(["taskkill.exe", "/PID", str(process.pid), "/T", "/F"],
+                           capture_output=True, timeout=10)
+            if process.poll() is None:
+                process.kill()
 
     def export(self, wid):
         if not re.fullmatch(r"[a-f0-9]{32}", wid):
@@ -305,6 +407,7 @@ class WorkspaceHub:
             raise ValueError("The VPS coding worker is unavailable.")
         if not 1 <= len(prompt) <= 16000:
             raise ValueError("Enter a task up to 16,000 characters.")
+        engines = self.resolve_engines(body)
         rid = uuid.uuid4().hex
         with self.connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -317,7 +420,7 @@ class WorkspaceHub:
             ).fetchone():
                 raise ValueError("Skipped while workspace busy")
             team = body.get("team", "solo")
-            engines = body.get("engines", ["codex"])
+
             count = len(TEAMS.get(str(team), [])) or 1
             if not isinstance(engines, list) or len(engines) not in (1, count) or any(
                 not isinstance(engine, str) or engine not in self.workers for engine in engines
@@ -327,7 +430,10 @@ class WorkspaceHub:
                 engines = engines * count
             if team == "solo":
                 db.execute("INSERT INTO runs VALUES (?,?,?,'queued','','task')", (rid, wid, prompt))
-                db.execute("INSERT INTO assignments VALUES (?,?)", (rid, engines[0]))
+                role = str(body.get("role", "Assistant"))
+                if role not in ROLES:
+                    raise ValueError("Unknown role.")
+                self.assign(db, rid, engines[0], role)
             elif isinstance(team, str) and team in TEAMS:
                 previous = None
                 for (role, instruction), engine in zip(TEAMS[team], engines):
@@ -336,7 +442,7 @@ class WorkspaceHub:
                     db.execute("INSERT INTO runs VALUES (?,?,?,?,'','task')",
                                (stage, wid, task, "waiting" if previous else "queued"))
                     db.execute("INSERT INTO handoffs VALUES (?,?)", (stage, previous))
-                    db.execute("INSERT INTO assignments VALUES (?,?)", (stage, engine))
+                    self.assign(db, stage, engine, role)
                     previous = stage
             else:
                 raise ValueError("Choose a supported team.")
@@ -377,6 +483,8 @@ class WorkspaceHub:
                 if stage["engine"] not in self.workers:
                     raise ValueError("Restore the original worker before retrying.")
                 db.execute("INSERT INTO assignments VALUES (?,?)", (rid, stage["engine"]))
+                db.execute("INSERT INTO machines SELECT ?,role,name,cpu,ram,isolated FROM machines WHERE run=?",
+                           (rid, stage["id"]))
                 previous = rid
             db.execute("INSERT INTO retries VALUES (?,?)", (run_id, first))
             return first
@@ -406,10 +514,11 @@ class WorkspaceHub:
 
     def execute(self, run):
         with self.connect() as db:
+            machine = db.execute("SELECT * FROM machines WHERE run=?", (run["id"],)).fetchone()
             workspace = db.execute("SELECT * FROM workspaces WHERE id=?", (run["workspace"],)).fetchone()
             previous = db.execute(
-                """SELECT prompt, status, result FROM runs WHERE workspace=? AND kind='task' AND status='done'
-                   AND rowid < (SELECT rowid FROM runs WHERE id=?) ORDER BY rowid DESC LIMIT 5""",
+                """SELECT prompt, status, result, m.role FROM runs LEFT JOIN machines m ON m.run=runs.id WHERE workspace=? AND kind='task' AND status='done'
+                   AND runs.rowid < (SELECT rowid FROM runs WHERE id=?) ORDER BY runs.rowid DESC LIMIT 5""",
                 (run["workspace"], run["id"]),
             ).fetchall()
         directory = self.root / workspace["id"]
@@ -448,21 +557,38 @@ class WorkspaceHub:
             "The current request is authoritative. Summarize completed work and any remaining steps.\n\n"
             f"Historical runs:\n{context}\n\nCurrent request:\n{run['prompt']}"
         )
+        if machine:
+            prompt = f"Your assigned role is {machine['role']}. " + prompt
         # Keep hub settings and provider keys out of the coding worker's environment.
         allow = {"HOME", "PATH", "LANG", "LC_ALL", "TMPDIR", "TERM"}
         if run["engine"] == "claude":
             allow.add("ANTHROPIC_API_KEY")
-        else:
+        elif run["engine"] == "gemini":
+            allow.update(("GEMINI_API_KEY", "GOOGLE_CLOUD_PROJECT"))
+        elif run["engine"] == "codex":
             allow.update(("OPENAI_API_KEY", "CODEX_HOME"))
+        if os.name == "nt":
+            allow.update(("SYSTEMROOT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "TEMP", "TMP", "COMSPEC"))
+        if machine and machine["isolated"]:
+            allow.update(("XDG_RUNTIME_DIR", "DBUS_SESSION_BUS_ADDRESS"))
         env = {k: v for k, v in os.environ.items() if k in allow}
         output = self.root / (run["id"] + ".result")
         answer = self.root / (run["id"] + ".answer")
         if run["engine"] == "claude":
-            command = [worker, "-p", "--bare", "--no-session-persistence", "--output-format", "text",
+            mode = ["--bare"] if env.get("ANTHROPIC_API_KEY") else ["--strict-mcp-config", "--setting-sources", "user"]
+            command = [worker, "-p", *mode, "--no-session-persistence", "--output-format", "text",
                        "--tools", "Read,Glob,Grep,Edit,Write", "--permission-mode", "acceptEdits"]
+        elif run["engine"] == "gemini":
+            command = [worker, "-p", "Follow the task from stdin.", "--approval-mode", "auto_edit"]
+        elif run["engine"] == "agy":
+            if os.name == "nt" and not worker.lower().endswith(".exe"):
+                raise ValueError("Select the native agy.exe executable.")
+            command = [worker, "-p", prompt]
         else:
             command = [worker, "-a", "never", "exec", "--sandbox", "workspace-write",
                        "--skip-git-repo-check", "--output-last-message", str(answer), "-"]
+        if machine and machine["isolated"]:
+            command = self.machine_command(machine, directory, command, env, run["id"])
         try:
             with output.open("w+b") as log:
                 with subprocess.Popen(
@@ -471,9 +597,11 @@ class WorkspaceHub:
                     stderr=subprocess.STDOUT, start_new_session=os.name == "posix",
                 ) as job:
                     with self.process_lock:
+                        if machine and machine["isolated"]:
+                            job.container_name = "rudra-" + run["id"]
                         self.processes[run["id"]] = job
                     try:
-                        job.communicate(prompt.encode(), timeout=3600)
+                        job.communicate(b"" if run["engine"] == "agy" else prompt.encode(), timeout=3600)
                     except subprocess.TimeoutExpired:
                         self.terminate(job)
                         job.wait()

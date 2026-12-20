@@ -36,6 +36,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M4.93 4.93l2.12 2.12m9.9 9.9 2.12 2.12M2 12h3m14 0h3M4.93 19.07l2.12-2.12m9.9-9.9 2.12-2.12"/></svg>
           <span>Command Deck</span>
         </button>
+        <button class="nav-btn" data-view="team"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span>Team</span></button>
         <button class="nav-btn" data-view="rudra-eye">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
           <span>Rudra EYE</span>
@@ -326,7 +327,58 @@
         </section>
 
         <!-- VIEW 3: 24/7 HUB, MOBILE APP & ONE-CLICK DEPLOY -->
-        <section class="view" id="view-hub">
+                <section class="view" id="view-team">
+          <div class="crew-toolbar">
+            <h2>Team room</h2>
+            <select class="input" id="crew-project" aria-label="Workspace"></select>
+            <button class="btn" id="crew-new">New workspace</button>
+            <button class="btn" id="crew-auth">Accounts</button>
+          </div>
+          <div class="crew-grid">
+            <div class="crew-map">
+              <div class="crew-top"><span id="crew-count"></span><button class="btn btn-xs" id="crew-pause">Pause rotation</button></div>
+              <canvas id="crew-orbit" aria-label="Rotating agent network. Drag to rotate or choose a role below."></canvas>
+              <div id="crew-roles"></div>
+              <form id="crew-profile">
+                <label>Name<input class="input" required maxlength="32" id="crew-name"></label>
+                <label>Worker<select class="input" id="crew-engine"></select></label>
+                <label>Computer<select class="input" id="crew-machine"><option value="shared">Shared host</option><option value="private">Private container</option></select></label>
+                <label>vCPU<input class="input" id="crew-cpu" type="number" min="1" max="16" required></label>
+                <label>RAM · MB<input class="input" id="crew-ram" type="number" min="512" max="32768" required></label>
+                <button class="btn btn-primary">Save profile</button>
+              </form>
+            </div>
+            <div class="crew-room">
+              <div class="crew-head"><strong>Project conversation</strong><span id="crew-live"></span></div>
+              <div id="crew-thread" role="log"></div>
+              <form id="crew-compose">
+                <textarea class="input" id="crew-goal" placeholder="Give the team an objective…" rows="3" maxlength="16000" required></textarea>
+                <div class="crew-actions">
+                  <select id="crew-target" class="input" aria-label="Send to"><option value="coding">Coding team</option><option value="business">Business team</option><option value="solo">Selected agent</option></select>
+                  <button type="button" class="btn" id="crew-mic">Dictate</button>
+                  <button class="btn btn-primary" id="crew-send">Send ↑</button>
+                </div>
+                <div class="crew-actions">
+                  <select id="crew-voice" class="input" aria-label="Speaking voice"></select>
+                  <label><input id="crew-speak" type="checkbox"> Speak replies</label>
+                  <button type="button" id="crew-quiet" class="btn btn-xs">Mute</button>
+                </div>
+              </form>
+            </div>
+          </div>
+          <div id="crew-feedback" role="status"></div>
+          <dialog id="crew-settings" class="rudra-login">
+            <form class="panel stack" method="dialog">
+              <h2>Worker accounts</h2>
+              <div id="crew-clients"></div>
+              <p>Sign in on the machine that runs the worker. CLI access and usage limits depend on your provider plan.</p>
+              <label>Default for team tasks<select class="input" id="crew-default"></select></label>
+              <button type="button" class="btn btn-primary" id="crew-apply">Save default</button>
+              <button class="btn">Close</button>
+            </form>
+          </dialog>
+        </section>
+<section class="view" id="view-hub">
           <div class="stack">
             <div class="grid-2">
               <!-- Mobile App PWA Pairing -->
@@ -642,7 +694,8 @@
   <!-- Mobile Bottom Navigation -->
   <nav class="mobile-nav" aria-label="Mobile navigation">
     <button class="m-btn active" data-view="deck"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg>Deck</button>
-    <button class="m-btn" data-view="rudra-eye"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>Rudra EYE</button>
+    <button class="m-btn" data-view="team"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span>Team</span></button>
+        <button class="m-btn" data-view="rudra-eye"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>Rudra EYE</button>
     <button class="m-btn" data-view="hub"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/></svg>Hub</button>
     <button class="m-btn" data-view="models"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/></svg>Models</button>
     <button class="m-btn" data-view="doctor"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>Health</button>
@@ -680,6 +733,7 @@
 
   <script src="/neural-bg.js"></script>
   <script src="/orb.js"></script>
+  <script src="/team.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

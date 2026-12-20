@@ -1,6 +1,6 @@
 # RUDRA-AI
 
-[Download the Windows, Android and Linux release candidate](https://github.com/aimasteryedu/Rudra/releases/tag/v1.0.0-rc.5)
+[Download the Windows, Android and Linux release candidate](https://github.com/aimasteryedu/Rudra/releases/tag/v1.0.0-rc.6)
 
 | Platform | Getting started |
 | --- | --- |
@@ -13,6 +13,25 @@ The Android app is a WebView client. For workspace ZIP uploads and downloads, us
 ## Windows setup
 
 Use Windows 11 x64 with App Installer (winget) and internet access. Setup checks Python, Git, Node.js, WebView2 and the Freefall core. It installs the app under `%LOCALAPPDATA%\Programs\RudraAI` and creates **RUDRA-AI Desktop** shortcuts. Allow time for the globe build. If installation fails, see `setup.log` in that folder. Close the app before upgrading or uninstalling. Windows Settings → Apps → Installed apps removes the app. User data and shared dependencies are kept.
+
+## Team room
+
+Open Team → Accounts. On Windows, enable local jobs, then use Open sign-in for an installed CLI. Complete authentication in the provider's window. On Linux, use the service account's terminal. Check availability with the provider before running unattended work. A detected executable indicates installation only.
+
+| Worker | Sign-in on the worker host |
+| --- | --- |
+| Codex | Run `codex login` and choose ChatGPT |
+| Claude Code | Run `claude auth login`. For Linux login mode set RUDRA_CLAUDE_LOGIN=1. A configured API key takes precedence. |
+| Gemini CLI | Start `gemini` and choose Google sign-in |
+| Antigravity CLI | Start `agy` and complete the Google sign-in flow |
+
+Select the default for workspace tasks or override each role. Freefall desktop planning uses the separate Models settings. Desktop app sessions and browser cookies are never imported. Remote hubs require their own sign-in. Account terms and quotas apply.
+
+Create a project or select an imported workspace. Click an agent on the globe to change its profile. Choose the selected agent, coding team or business team in the composer. The conversation shows project runs and handoffs, including the last five successful results as context for the next worker. Projects share the owner account. Dictation uses the browser speech service when available. Voice playback uses the device voice or an optional loopback OpenAI-compatible speech service configured in deploy/.env.example. For Kokoro, start a separate speech server supporting MP3 and configure its URL, voice and model.
+
+### Optional private execution
+
+Shared host is the default. For Linux containers install rootless Podman with cgroup v2 delegation and set RUDRA_AGENT_IMAGE to a trusted local image containing the selected CLI on PATH. The CLI must also be installed on the host. Each isolated run uses a temporary container with the selected CPU and memory limits, a persistent per-role home and the project mounted at /project. Set up CLI authentication in that home or supply a supported API key in the service environment. The container shares the project files. Use the Hub controls to stop jobs. Private containers require separate runtime configuration and have not been verified on a live VPS.
 
 ## Workspace editor and run controls
 

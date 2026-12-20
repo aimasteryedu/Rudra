@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from http.cookies import SimpleCookie
 
-from rudra_workspace import WorkspaceHub
+from rudra_workspace import CLIENTS, WorkspaceHub
 
 import base64
 import ctypes
@@ -2963,7 +2963,9 @@ def create_server(engine: RudraEngine, token: str, bind_host: str = "127.0.0.1",
 
     public_url = os.environ.get("RUDRA_PUBLIC_URL", "").rstrip("/")
     local_ui = local_ui and bind_host in ("127.0.0.1", "::1", "localhost")
-    workspace = engine.workspace = WorkspaceHub(DATA_DIR, os.environ.get("RUDRA_CLOUD_WORKER") == "1")
+    worker_flag = DATA_DIR / "desktop-worker.enabled"
+    worker_enabled = os.environ.get("RUDRA_CLOUD_WORKER") == "1" or (local_ui and IS_WINDOWS and worker_flag.exists())
+    workspace = engine.workspace = WorkspaceHub(DATA_DIR, worker_enabled)
     engine.window_controller["stop_workspace"] = workspace.close
 
     class Handler(BaseHTTPRequestHandler):
@@ -3125,6 +3127,8 @@ def create_server(engine: RudraEngine, token: str, bind_host: str = "127.0.0.1",
                     self._send_json(200, {"history": engine.db.list_history(50)})
                 elif path == "/rudra/api/schedules":
                     self._send_json(200, {"schedules": engine.db.list_schedules()})
+                elif path == "/rudra/api/team":
+                    self._send_json(200, {**workspace.team_state(), "local": self._local_request() and IS_WINDOWS, "speech": bool(os.getenv("RUDRA_SPEECH_URL"))})
                 elif path == "/rudra/api/workspaces":
                     self._send_json(200, workspace.snapshot())
                 elif path in ("/rudra/api/workspaces/files", "/rudra/api/workspaces/document"):
@@ -3251,7 +3255,55 @@ def create_server(engine: RudraEngine, token: str, bind_host: str = "127.0.0.1",
                 return
             try:
                 body = self._read_json(12 * 1024 * 1024) if path == "/rudra/api/workspaces" else self._read_json()
-                if path in ("/rudra/api/workspaces/document", "/rudra/api/workspaces/cancel"):
+                if path == "/rudra/api/team/speech":
+                    try:
+                        url = os.environ.get("RUDRA_SPEECH_URL", "")
+                        address = urlsplit(url)
+                        if address.scheme != "http" or address.hostname not in ("localhost", "127.0.0.1", "::1"):
+                            raise ValueError("Configure a local speech endpoint.")
+                        payload = json.dumps({"input": str(body.get("text", ""))[:2000],
+                                              "model": os.getenv("RUDRA_SPEECH_MODEL", "kokoro"),
+                                              "voice": os.getenv("RUDRA_SPEECH_VOICE", "af_heart"),
+                                              "response_format": "mp3"}).encode()
+                        request = urllib.request.Request(url, data=payload, headers={"Content-Type": "application/json"})
+                        with urllib.request.urlopen(request, timeout=40) as response:
+                            audio = response.read(12 * 1024 * 1024 + 1)
+                            if not audio or len(audio) > 12 * 1024 * 1024:
+                                raise ValueError("Invalid speech response.")
+                        self.send_response(200)
+                        self.send_header("Content-Type", "audio/mpeg")
+                        self.send_header("Content-Length", str(len(audio)))
+                        self.send_header("Cache-Control", "no-store")
+                        self.end_headers()
+                        self.wfile.write(audio)
+                    except (ValueError, OSError):
+                        self._send_json(502, {"error": "Local speech service unavailable."})
+                elif path in ("/rudra/api/team/config", "/rudra/api/team/login", "/rudra/api/team/enable"):
+                    try:
+                        if path.endswith("/enable"):
+                            if not self._local_request() or not IS_WINDOWS:
+                                raise ValueError("Use the desktop app to change local execution.")
+                            if body.get("enabled") is True:
+                                worker_flag.touch()
+                                workspace.workers = workspace.installed.copy()
+                            else:
+                                worker_flag.unlink(missing_ok=True)
+                                workspace.workers = {}
+                        elif path.endswith("/login"):
+                            if not self._local_request() or not IS_WINDOWS:
+                                raise ValueError("Sign in from a terminal on the worker host.")
+                            name = str(body.get("client", ""))
+                            if name not in CLIENTS or not shutil.which(name):
+                                raise ValueError("Install the official CLI on this computer first.")
+                            subprocess.Popen(["powershell.exe", "-NoProfile", "-NoExit", "-Command",
+                                              " ".join([name, *CLIENTS[name]])],
+                                             cwd=HOME, creationflags=subprocess.CREATE_NEW_CONSOLE)
+                        else:
+                            workspace.configure(body)
+                        self._send_json(200, {"ok": True})
+                    except (ValueError, OSError) as exc:
+                        self._send_json(400, {"error": str(exc)})
+                elif path in ("/rudra/api/workspaces/document", "/rudra/api/workspaces/cancel"):
                     try:
                         if path.endswith("/cancel"):
                             workspace.cancel(str(body.get("id", "")))
@@ -3270,6 +3322,9 @@ def create_server(engine: RudraEngine, token: str, bind_host: str = "127.0.0.1",
                             interval = int(str(body.get("interval", 0)))
                             if interval not in (0, 3600, 86400, 604800):
                                 raise ValueError("Invalid repeat interval.")
+                            if interval and body.get("role", "Assistant") != "Assistant":
+                                raise ValueError("Schedule a team or the default worker.")
+                            body["engines"] = workspace.resolve_engines(body)
                             item = workspace.run(body)
                             if interval:
                                 team = body.get("team", "solo")
