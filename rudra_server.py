@@ -22,6 +22,7 @@ from rudra_workspace import CLIENTS, WorkspaceHub
 
 import base64
 import ctypes
+import hashlib
 import ctypes.wintypes as wintypes
 import datetime as dt
 import io
@@ -2981,6 +2982,129 @@ class RudraEngine:
         self.stop_brain()
 
 
+# ---------- Team Room • installed applications on this hub ----------
+def _windows_apps():
+    import winreg
+
+    # The Start list also covers Store apps that have no uninstall key.
+    shell = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32/WindowsPowerShell/v1.0/powershell.exe"
+    try:
+        result = subprocess.run(
+            [str(shell), "-NoLogo", "-NonInteractive", "-NoProfile", "-Command",
+             "[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false); "
+             "Get-StartApps | Select-Object -ExpandProperty Name | ConvertTo-Json -Compress"],
+            capture_output=True, timeout=15, creationflags=subprocess.CREATE_NO_WINDOW, check=True,
+        )
+        names = json.loads(result.stdout.decode("utf-8-sig"))
+        for name in names if isinstance(names, list) else [names]:
+            yield name, "Start menu"
+    except (OSError, subprocess.SubprocessError, ValueError):
+        pass
+
+    root = r"Software\Microsoft\Windows\CurrentVersion\Uninstall"
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        for view in (winreg.KEY_WOW64_64KEY, winreg.KEY_WOW64_32KEY):
+            try:
+                with winreg.OpenKey(hive, root, 0, winreg.KEY_READ | view) as parent:
+                    for index in range(winreg.QueryInfoKey(parent)[0]):
+                        try:
+                            with winreg.OpenKey(parent, winreg.EnumKey(parent, index)) as app:
+                                try:
+                                    if winreg.QueryValueEx(app, "SystemComponent")[0]:
+                                        continue
+                                except FileNotFoundError:
+                                    pass
+                                yield winreg.QueryValueEx(app, "DisplayName")[0], "Installed apps"
+                        except OSError:
+                            continue
+            except OSError:
+                continue
+
+
+def _mac_apps():
+    # Never descend inside a bundle, where helper apps and updaters live.
+    for root in (HOME / "Applications", Path("/Applications"), Path("/System/Applications")):
+        for folder, subdirs, _ in os.walk(root):
+            for name in subdirs.copy():
+                if name.lower().endswith(".app"):
+                    subdirs.remove(name)
+                    yield name[:-4], "Applications"
+
+
+def _linux_apps():
+    home = Path(os.getenv("XDG_DATA_HOME") or HOME / ".local/share")
+    roots = [home, home / "flatpak/exports/share", Path("/var/lib/flatpak/exports/share"),
+             Path("/var/lib/snapd/desktop")]
+    roots.extend(Path(s) for s in (os.getenv("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":") if s)
+    seen = set()
+    for root in dict.fromkeys(roots):
+        if not root.is_absolute():
+            continue
+        directory = root / "applications"
+        for folder, _, names in os.walk(directory):
+            for filename in names:
+                if not filename.endswith(".desktop"):
+                    continue
+                path = Path(folder) / filename
+                key = "-".join(path.relative_to(directory).parts)
+                if key in seen or not path.is_file():
+                    continue
+                # User overrides can mask a system launcher with Hidden=true.
+                seen.add(key)
+                try:
+                    with path.open(encoding="utf-8-sig", errors="replace") as file:
+                        lines = file.read(128 * 1024).splitlines()
+                except OSError:
+                    continue
+                fields = {}
+                enabled = False
+                for line in lines:
+                    line = line.strip()
+                    if line.startswith("["):
+                        enabled = line == "[Desktop Entry]"
+                    elif enabled and "=" in line:
+                        field, value = line.split("=", 1)
+                        fields[field.strip()] = value.strip()
+                if fields.get("Type") == "Application" and not any(
+                    fields.get(k, "").casefold() == "true" for k in ("Hidden", "NoDisplay")
+                ):
+                    yield fields.get("Name"), "Desktop apps"
+
+
+class AppInventory:
+    """Cache only display labels. Never send executable paths, commands or package IDs."""
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.updated = 0.0
+        self.data = None
+
+    def snapshot(self, refresh=False):
+        requested = time.monotonic()
+        with self.lock:
+            if self.data is not None and requested - self.updated < (0 if refresh else 300):
+                return self.data
+            if IS_WINDOWS:
+                platform, scan = "Windows", _windows_apps
+            elif sys.platform == "darwin":
+                platform, scan = "macOS", _mac_apps
+            else:
+                platform, scan = "Linux", _linux_apps
+            apps = {}
+            for raw, source in scan():
+                if not isinstance(raw, str):
+                    continue
+                name = " ".join(re.sub(r"[\x00-\x1f\x7f\ud800-\udfff\u202a-\u202e\u2066-\u2069]", " ", raw).split())
+                if not name or name.startswith(("/", "~", "\\", "@{")) or re.match(r"^[a-zA-Z]:[\\/]", name):
+                    continue
+                key = name.casefold()
+                if key not in apps:
+                    uid = hashlib.sha256((platform + ":" + key).encode()).hexdigest()[:16]
+                    apps[key] = {"id": uid, "name": name[:160], "source": source}
+            self.data = {"platform": platform, "apps": [apps[k] for k in sorted(apps)]}
+            self.updated = time.monotonic()
+            return self.data
+
+
 # ---------- HTTP + SSE Server ----------
 
 def create_server(engine: RudraEngine, token: str, bind_host: str = "127.0.0.1", bind_port: int = 0, *, local_ui: bool = True) -> tuple[ThreadingHTTPServer, int]:
@@ -2990,6 +3114,7 @@ def create_server(engine: RudraEngine, token: str, bind_host: str = "127.0.0.1",
     local_ui = local_ui and bind_host in ("127.0.0.1", "::1", "localhost")
     worker_flag = DATA_DIR / "desktop-worker.enabled"
     worker_enabled = os.environ.get("RUDRA_CLOUD_WORKER") == "1" or (local_ui and IS_WINDOWS and worker_flag.exists())
+    inventory = AppInventory()
     workspace = engine.workspace = WorkspaceHub(DATA_DIR, worker_enabled)
     engine.window_controller["stop_workspace"] = workspace.close
 
@@ -3152,6 +3277,8 @@ def create_server(engine: RudraEngine, token: str, bind_host: str = "127.0.0.1",
                     self._send_json(200, {"history": engine.db.list_history(50)})
                 elif path == "/rudra/api/schedules":
                     self._send_json(200, {"schedules": engine.db.list_schedules()})
+                elif path == "/rudra/api/team/apps":
+                    self._send_json(200, inventory.snapshot(qs.get("refresh", [""])[0] in ("1", "true")))
                 elif path == "/rudra/api/team":
                     self._send_json(200, {**workspace.team_state(), "local": self._local_request() and IS_WINDOWS, "speech": bool(os.getenv("RUDRA_SPEECH_URL") or os.getenv("RUDRA_PIPER_MODEL"))})
                 elif path == "/rudra/api/workspaces":

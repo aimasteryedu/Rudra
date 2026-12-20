@@ -666,3 +666,31 @@ body.hud-mode #hud-bar { display: flex !important; }
 #crew-clients code {font-size:11px;color:var(--cyan)}
 @media(max-width:1100px){.crew-grid{grid-template-columns:1fr}.crew-room{height:570px}}
 @media(max-width:550px){#crew-profile{grid-template-columns:repeat(2,minmax(0,1fr))}.crew-actions .btn{padding:9px;font-size:11px}.crew-toolbar h2{width:100%}}
+
+/* Host inventory and team orbit */
+.crew-grid {grid-template-columns:minmax(0,1.65fr) minmax(340px,1fr)}
+.crew-grid .crew-map {background:#080d1b}
+#crew-space {position:relative;isolation:isolate;overflow:hidden;background:radial-gradient(ellipse at 50% 52%,#15184b 0%,#080d23 45%,#030613 77%);border-bottom:1px solid #6371b133}
+#crew-space:fullscreen {display:flex;flex-direction:column}
+#crew-space:fullscreen #crew-orbit {flex:1;min-height:0}
+.crew-top {position:relative;inset:auto;padding:18px 18px 0;font:inherit;gap:7px}
+.crew-top>div {flex:1}
+.crew-top strong {font:600 17px var(--font-sans,system-ui);color:#f1f6ff;letter-spacing:-.5px}
+.crew-top small,.crew-metrics {display:block;font:10px var(--font-mono);letter-spacing:1px;text-transform:uppercase;color:#8fb0d7;margin-top:6px}
+#crew-expand {font-size:18px;padding:3px 9px}
+#crew-orbit {height:clamp(400px,54vh,650px)}
+#crew-orbit:active {cursor:grabbing}
+.space-tools,.space-caption,.crew-metrics {display:flex;align-items:center;gap:6px;padding:0 16px}
+.space-tools button,#crew-find {height:34px;border:1px solid #788cce45;background:#10182ecc;color:#d5e3ff;border-radius:9px;padding:0 10px;font:12px system-ui;cursor:pointer}
+.space-tools button:hover,#crew-find:focus {border-color:#8caaff;background:#1a2952}
+.space-find {position:relative;flex:1;min-width:0}
+#crew-find {width:100%;cursor:text}
+#crew-results {position:absolute;bottom:40px;width:min(310px,73vw);background:#0a1226;border:1px solid #657bba88;max-height:240px;overflow:auto;padding:5px;border-radius:12px;color:#a4c9ff;font-size:12px}
+#crew-results button {display:block;width:100%;height:auto;text-align:left;padding:8px;border:0;overflow-wrap:anywhere}
+#crew-plus,#crew-minus {font-size:18px;width:34px;padding:0}
+.space-caption,.crew-metrics {justify-content:space-between;min-height:42px;font-size:11px;color:#96aac8}
+.space-caption span {overflow-wrap:anywhere}
+.space-caption button {background:none;border:none;color:#73e9ff;white-space:nowrap;cursor:pointer}
+.crew-metrics b {color:#dedaff}
+@media(max-width:1100px){.crew-grid{grid-template-columns:1fr}}
+@media(max-width:550px){.crew-top,.space-tools,.space-caption{padding-inline:10px}#crew-pause{padding-inline:6px}#crew-orbit{height:360px}.crew-top small{letter-spacing:0}}

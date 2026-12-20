@@ -130,13 +130,14 @@
 
   function switchView(view) {
     state.view = view;
+    document.querySelector('.content').scrollTop=0;
     document.querySelectorAll('.nav-btn, .m-btn').forEach((b) => b.classList.toggle('active', b.dataset.view === view));
     document.querySelectorAll('.view').forEach((v) => v.classList.toggle('active', v.id === `view-${view}`));
     const titles = {
       team: 'Team room',
-      deck: 'RUDRA-AI Command Deck',
+      deck: 'RUDRA-AI',
       'rudra-eye': 'Rudra EYE · 3D Co-Pilot',
-      hub: '24/7 Hub, Nodes & Mobile App',
+      hub: 'Cloud & devices',
       models: 'Models & Encrypted Key Vault',
       safety: 'Safety Gate & Privacy',
       voice: 'Voice, Speech & MCP Bridge',
@@ -1036,7 +1037,7 @@
   const PALETTE = [
     { label: 'Command Deck', run: () => switchView('deck') },
     { label: 'Rudra EYE (3D Globe)', run: () => switchView('rudra-eye') },
-    { label: '24/7 Hub, Nodes & Mobile App', run: () => switchView('hub') },
+    { label: 'Cloud & devices', run: () => switchView('hub') },
     { label: 'Pair Mobile App (Generate QR)', run: generatePairQR },
     { label: 'Fly to Delhi (NVG Military Air)', run: () => runOmni('Show military flights over Delhi in night vision') },
     { label: 'Track ISS Live (NORAD 25544)', run: () => runOmni('Track ISS satellite live') },
@@ -1236,8 +1237,8 @@
 
   async function init() {
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
-    heroOrb = new window.RudraOrb($('hero-orb'));
-    railOrb = new window.RudraOrb($('rail-orb'), { mini: true });
+    heroOrb = setupStudio(api, switchView);
+    railOrb = null;
     hudOrb = new window.RudraOrb($('hud-orb'), { mini: true });
     wireSpotlights();
     wire();

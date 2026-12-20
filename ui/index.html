@@ -10,6 +10,7 @@
   <link rel="manifest" href="/manifest.json" />
   <link rel="icon" type="image/png" href="/icons/icon-192.png" />
   <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/studio.css" />
 </head>
 <body>
   <dialog class="rudra-login" id="hub-login">
@@ -27,7 +28,7 @@
         <div class="brand-orb-wrap"><canvas id="rail-orb"></canvas></div>
         <div>
           <div class="brand-title">RUDRA-AI</div>
-          <div class="brand-sub">Autonomous Spatial OS</div>
+          <div class="brand-sub">Agent workspace</div>
         </div>
       </div>
 
@@ -44,10 +45,10 @@
         </button>
         <button class="nav-btn" data-view="hub">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="7" rx="2"/><rect x="2" y="14" width="20" height="7" rx="2"/><line x1="6" y1="6.5" x2="6.01" y2="6.5"/><line x1="6" y1="17.5" x2="6.01" y2="17.5"/></svg>
-          <span>24/7 Hub &amp; Mobile</span>
+          <span>Cloud &amp; devices</span>
           <span class="nav-pill gold" id="nav-nodes-pill">0</span>
         </button>
-        <button class="nav-btn" data-view="models">
+        <div class="rail-label">Settings</div><button class="nav-btn" data-view="models">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg>
           <span>Models &amp; Vault</span>
           <span class="nav-pill" id="nav-keys-pill">0</span>
@@ -88,7 +89,7 @@
     <!-- Main Column -->
     <div class="main">
       <header class="topbar">
-        <div class="topbar-title" id="topbar-title">RUDRA-AI Command Deck</div>
+        <div class="topbar-title" id="topbar-title">RUDRA-AI</div>
         <div class="telemetry">
           <span class="chip" id="top-brain-chip"><span class="dot" id="top-dot"></span><span id="top-brain-text">Standby</span></span>
           <span class="chip" id="top-eye-chip"><span class="dot" id="top-eye-dot"></span><span id="top-eye-text">Rudra EYE</span></span>
@@ -128,6 +129,104 @@
             <button class="btn btn-gold btn-xs" id="btn-reclaim-port">Reclaim Port</button>
           </div>
 
+          <div class="horizon">
+            <button id="open-orbit" title="Explore installed apps and agents" aria-label="Explore system orbit"><canvas id="sky"></canvas></button>
+            <div class="horizon-copy">
+              <div class="core-line"><canvas id="hero-orb"></canvas><span id="hero-state-label">Checking brain</span></div>
+              <h1>Command Deck</h1>
+              <p id="hero-subtitle">Run a desktop task or hand it to your team.</p>
+              <div class="row"><button class="btn btn-primary" id="hero-brain-btn">Start Brain</button><button class="btn" id="team-jump">Team room ↗</button></div>
+            </div>
+            <button id="orbit-readout">Explore orbit ↗</button>
+          </div>
+          <div class="deck-grid">
+            <div class="stack">
+              <div class="panel hero-panel">
+                <div class="between command-title"><strong>New task</strong><div class="row"><button class="btn btn-xs" id="hero-eye-btn">Rudra EYE</button><button class="btn btn-xs" id="hero-demo-btn">Offline demo</button><button class="btn btn-xs" id="hero-preview-btn">Snapshot</button></div></div>
+                <!-- Mode Selector -->
+                <div>
+                  <span class="field-label">Execution mode</span>
+                  <div class="mode-bar">
+                    <button class="mode-btn active" data-mode="dry-run"><strong>Dry-Run</strong><span>Plan only · safe</span></button>
+                    <button class="mode-btn" data-mode="background"><strong>Background</strong><span>Acts in target app</span></button>
+                    <button class="mode-btn" data-mode="guide"><strong>Guide</strong><span>Explains · never clicks</span></button>
+                  </div>
+                </div>
+
+                <div style="display:grid;grid-template-columns:1fr 110px auto;gap:8px;align-items:end">
+                  <div>
+                    <label class="field-label" for="target-app">Target window (<span id="target-req-hint">optional</span>)</label>
+                    <select class="select" id="target-app"><option value="">Full Screen (default)</option></select>
+                  </div>
+                  <div>
+                    <label class="field-label" for="task-seconds">Limit (s)</label>
+                    <input class="input" id="task-seconds" type="number" min="0" max="600" value="60" />
+                  </div>
+                  <button class="btn" id="btn-refresh-windows" style="height:35px">Apps</button>
+                </div>
+
+                <!-- Smart Omni-Bar -->
+                <div class="omni-shell">
+                  <textarea class="omni-input" id="prompt-input" rows="2" placeholder="What should I do? Try tracking the ISS or scrolling the active window." ></textarea>
+                  <div class="omni-foot">
+                    <div class="row" style="gap:5px">
+                      <button class="qchip geo" data-prompt="Show military flights over Delhi in night vision">Delhi NVG Air</button>
+                      <button class="qchip geo" data-prompt="Track ISS satellite live">Track ISS</button>
+                      <button class="qchip geo" data-prompt="Show ships near Mumbai">Mumbai Ships</button>
+                      <button class="qchip" data-prompt="scroll down">Scroll down</button>
+                      <button class="qchip" data-prompt="hi" data-fake="1">Test run</button>
+                    </div>
+                    <div class="row">
+                      <label class="row" style="font-size:11px;color:var(--t2);cursor:pointer;gap:4px">
+                        <input type="checkbox" id="chk-fake" /> Simulate
+                      </label>
+                      <button class="btn btn-danger btn-lg" id="btn-stop-task" style="display:none">Stop</button>
+                      <button class="btn btn-primary btn-lg" id="btn-run-omni">Execute</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Opt-in Snapshot Preview -->
+              <div class="panel panel-sm" id="preview-card" style="display:none">
+                <div class="panel-head">
+                  <div class="panel-title"><span class="p-dot"></span>Manual Screen Snapshot</div>
+                  <div class="row">
+                    <span class="chip mono" id="preview-meta">—</span>
+                    <button class="btn btn-xs" id="btn-preview-refresh">Refresh</button>
+                    <button class="btn btn-xs btn-ghost" id="btn-preview-close">Hide</button>
+                  </div>
+                </div>
+                <img id="preview-img" style="width:100%;border-radius:10px;border:1px solid var(--border)" alt="Display snapshot" />
+              </div>
+            </div>
+
+            <!-- Right Stream + History -->
+            <div class="stack">
+              <div class="panel panel-sm">
+                <div class="panel-head">
+                  <div class="panel-title"><span class="p-dot"></span>Live activity</div>
+                  <div class="row">
+                    <span class="chip mono" id="stream-steps-chip">0 steps</span>
+                    <button class="btn btn-xs btn-ghost" id="btn-clear-stream">Clear</button>
+                  </div>
+                </div>
+                <div class="stream" id="task-stream">
+                  <div style="text-align:center;color:var(--t3);padding:38px 16px;font-size:12.2px">
+                    <div class="signal" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><b>Waiting for a task</b><br>Steps and replies will appear here.
+                  </div>
+                </div>
+              </div>
+
+              <div class="panel panel-sm">
+                <div class="panel-head">
+                  <div class="panel-title"><span class="p-dot mint"></span>Recent tasks</div>
+                  <button class="btn btn-xs btn-ghost" id="btn-clear-history">Clear</button>
+                </div>
+                <div class="scroll-box stack" style="max-height:220px;overflow-y:auto;gap:6px" id="history-list"></div>
+              </div>
+            </div>
+          </div>
           <!-- Animated Inter-Module Data Bridge -->
           <div class="bridge-strip">
             <div class="bridge-node">
@@ -155,108 +254,6 @@
             </div>
           </div>
 
-          <div class="deck-grid">
-            <div class="stack">
-              <div class="panel hero-panel">
-                <div class="orb-stage">
-                  <div class="orb-box"><canvas id="hero-orb"></canvas></div>
-                  <div>
-                    <div class="hero-kicker" id="hero-state-label">RUDRA-AI ONLINE</div>
-                    <h2 class="hero-h">RUDRA-AI</h2>
-                    <p class="hero-p" id="hero-subtitle">Unified desktop automation + Rudra EYE 3D spatial intelligence + 24/7 cloud &amp; mobile orchestration.</p>
-                    <div class="row">
-                      <button class="btn btn-primary" id="hero-brain-btn">Start Brain</button>
-                      <button class="btn btn-gold" id="hero-eye-btn">Open Rudra EYE</button>
-                      <button class="btn" id="hero-demo-btn">Offline Demo</button>
-                      <button class="btn" id="hero-preview-btn">Snapshot</button>
-                    </div>
-                  </div>
-                </div>
-
-                <!-- Mode Selector -->
-                <div>
-                  <span class="field-label">Desktop Execution Mode</span>
-                  <div class="mode-bar">
-                    <button class="mode-btn active" data-mode="dry-run"><strong>Dry-Run</strong><span>Plan only · safe</span></button>
-                    <button class="mode-btn" data-mode="background"><strong>Background</strong><span>Acts in target app</span></button>
-                    <button class="mode-btn" data-mode="guide"><strong>Guide</strong><span>Explains · never clicks</span></button>
-                  </div>
-                </div>
-
-                <div style="display:grid;grid-template-columns:1fr 110px auto;gap:8px;align-items:end">
-                  <div>
-                    <label class="field-label" for="target-app">Private Target App (<span id="target-req-hint">optional</span>)</label>
-                    <select class="select" id="target-app"><option value="">Full Screen (default)</option></select>
-                  </div>
-                  <div>
-                    <label class="field-label" for="task-seconds">Limit (s)</label>
-                    <input class="input" id="task-seconds" type="number" min="0" max="600" value="60" />
-                  </div>
-                  <button class="btn" id="btn-refresh-windows" style="height:35px">Apps</button>
-                </div>
-
-                <!-- Smart Omni-Bar -->
-                <div class="omni-shell">
-                  <textarea class="omni-input" id="prompt-input" rows="2" placeholder="Ask RUDRA-AI anything — e.g. 'Show military flights over Delhi in night vision', 'Track ISS', 'Scroll down', or 'Check Mumbai ships every 30 min'…"></textarea>
-                  <div class="omni-foot">
-                    <div class="row" style="gap:5px">
-                      <button class="qchip geo" data-prompt="Show military flights over Delhi in night vision">Delhi NVG Air</button>
-                      <button class="qchip geo" data-prompt="Track ISS satellite live">Track ISS</button>
-                      <button class="qchip geo" data-prompt="Show ships near Mumbai">Mumbai Ships</button>
-                      <button class="qchip" data-prompt="scroll down">Scroll down</button>
-                      <button class="qchip" data-prompt="hi" data-fake="1">Fake Test</button>
-                    </div>
-                    <div class="row">
-                      <label class="row" style="font-size:11px;color:var(--t2);cursor:pointer;gap:4px">
-                        <input type="checkbox" id="chk-fake" /> Fake
-                      </label>
-                      <button class="btn btn-danger btn-lg" id="btn-stop-task" style="display:none">Stop</button>
-                      <button class="btn btn-primary btn-lg" id="btn-run-omni">Execute</button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Opt-in Snapshot Preview -->
-              <div class="panel panel-sm" id="preview-card" style="display:none">
-                <div class="panel-head">
-                  <div class="panel-title"><span class="p-dot"></span>Manual Screen Snapshot</div>
-                  <div class="row">
-                    <span class="chip mono" id="preview-meta">—</span>
-                    <button class="btn btn-xs" id="btn-preview-refresh">Refresh</button>
-                    <button class="btn btn-xs btn-ghost" id="btn-preview-close">Hide</button>
-                  </div>
-                </div>
-                <img id="preview-img" style="width:100%;border-radius:10px;border:1px solid var(--border)" alt="Display snapshot" />
-              </div>
-            </div>
-
-            <!-- Right Stream + History -->
-            <div class="stack">
-              <div class="panel panel-sm">
-                <div class="panel-head">
-                  <div class="panel-title"><span class="p-dot"></span>Unified Neural Stream</div>
-                  <div class="row">
-                    <span class="chip mono" id="stream-steps-chip">0 steps</span>
-                    <button class="btn btn-xs btn-ghost" id="btn-clear-stream">Clear</button>
-                  </div>
-                </div>
-                <div class="stream" id="task-stream">
-                  <div style="text-align:center;color:var(--t3);padding:38px 16px;font-size:12.2px">
-                    Smart router active. Geo commands fly <strong>Rudra EYE</strong> automatically; desktop tasks drive <strong>RUDRA-AI</strong>; recurring prompts join the <strong>24/7 SQLite queue</strong>.
-                  </div>
-                </div>
-              </div>
-
-              <div class="panel panel-sm">
-                <div class="panel-head">
-                  <div class="panel-title"><span class="p-dot mint"></span>Execution History</div>
-                  <button class="btn btn-xs btn-ghost" id="btn-clear-history">Clear</button>
-                </div>
-                <div class="scroll-box stack" style="max-height:220px;overflow-y:auto;gap:6px" id="history-list"></div>
-              </div>
-            </div>
-          </div>
         </section>
 
         <!-- VIEW 2: RUDRA EYE CO-PILOT -->
@@ -336,8 +333,21 @@
           </div>
           <div class="crew-grid">
             <div class="crew-map">
-              <div class="crew-top"><span id="crew-count"></span><button class="btn btn-xs" id="crew-pause">Pause rotation</button></div>
-              <canvas id="crew-orbit" aria-label="Rotating agent network. Drag to rotate or choose a role below."></canvas>
+              <div id="crew-space">
+                <div class="crew-top">
+                  <div><strong>System orbit</strong><small id="crew-host" aria-live="polite">Scanning host…</small></div>
+                  <button class="btn btn-xs" id="crew-scan" title="Rescan installed applications">↻ Scan</button>
+                  <button class="btn btn-xs" id="crew-expand" title="Fullscreen" aria-label="Expand globe">⛶</button>
+                </div>
+                <canvas id="crew-orbit" aria-label="Drag to rotate and tilt. Use the search below to select any installed app."></canvas>
+                <div class="space-tools">
+                  <div class="space-find"><input type="search" id="crew-find" autocomplete="off" placeholder="Find an app…" aria-label="Search installed apps"><div id="crew-results" hidden></div></div>
+                  <button id="crew-minus" aria-label="Zoom out">−</button><button id="crew-plus" aria-label="Zoom in">+</button>
+                  <button id="crew-pause"></button>
+                </div>
+                <div class="space-caption"><span id="crew-info" aria-live="polite">Drag to rotate · Select a star</span><button hidden id="crew-use">Add to task ↗</button></div>
+              </div>
+              <div class="crew-metrics"><b>Agents</b><span id="crew-count"></span></div>
               <div id="crew-roles"></div>
               <form id="crew-profile">
                 <label>Name<input class="input" required maxlength="32" id="crew-name"></label>
@@ -695,9 +705,11 @@
   <nav class="mobile-nav" aria-label="Mobile navigation">
     <button class="m-btn active" data-view="deck"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/></svg>Deck</button>
     <button class="m-btn" data-view="team"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span>Team</span></button>
-        <button class="m-btn" data-view="rudra-eye"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>Rudra EYE</button>
+        <button class="m-btn" data-view="rudra-eye"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>Eye</button>
     <button class="m-btn" data-view="hub"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/></svg>Hub</button>
     <button class="m-btn" data-view="models"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 17 10 5 10-5"/></svg>Models</button>
+    <button class="m-btn" data-view="safety"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6Z"/></svg>Safety</button>
+    <button class="m-btn" data-view="voice"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4"/></svg>Voice</button>
     <button class="m-btn" data-view="doctor"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M22 12h-4l-3 9L9 3l-3 9H2"/></svg>Health</button>
   </nav>
 
@@ -731,9 +743,11 @@
 
   <div class="toasts" id="toasts"></div>
 
-  <script src="/neural-bg.js"></script>
+  
   <script src="/orb.js"></script>
+  <script src="/vortex.js"></script>
   <script src="/team.js"></script>
+  <script src="/studio.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>

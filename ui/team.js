@@ -7,75 +7,214 @@ function createTeamRoom(api, toast) {
   let paused = matchMedia('(prefers-reduced-motion: reduce)').matches;
   let runs = [], loaded = false, refreshing = false;
   const canvas = el('orbit'), ctx = canvas.getContext('2d');
-  const points = Array.from({length: 1350}, (_, i) => {
-    const y = 1 - (i + .5) / 675, r = Math.sqrt(1-y*y);
-    return [r*Math.cos(i*2.39996), y, r*Math.sin(i*2.39996)];
+  const drawVortex=createVortex();
+  const space=el('space'), find=el('find'), results=el('results');
+  const clamp=(x,min,max)=>Math.max(min,Math.min(x,max));
+  let apps=[], selectedApp, points=[], hits=[], hover, drag;
+  let pitch=.25, zoom=1, elapsed=0, last=0, dirty=true;
+  const mark=()=>{dirty=true;};
+  new ResizeObserver(mark).observe(canvas);
+  function choose(app){
+    selectedApp=app;
+    el('info').textContent=app?app.name+' · '+app.source:'Drag to rotate · Select a star';
+    el('use').hidden=!app;
+    results.hidden=true;
+    find.value='';
+    zoom=Math.min(zoom,1);changeZoom(0);
+    mark();
+  }
+  async function scan(refresh=false){
+    if(el('scan').disabled)return;
+    el('scan').disabled=true;
+    el('host').textContent='Scanning host…';
+    try{
+      const data=await api('/rudra/api/team/apps'+(refresh?'?refresh=1':''));
+      apps=data.apps;
+      document.dispatchEvent(new CustomEvent('orbitInventory',{detail:data}));
+      el('host').textContent=data.platform+' host · '+apps.length+' apps';
+      if(selectedApp)choose(apps.find(a=>a.id===selectedApp.id));
+      if(!results.hidden)search();
+      mark();
+    }catch(error){
+      el('host').textContent=apps.length?'Scan failed · Showing last scan':'Scan unavailable';
+      if(refresh)report(error);
+    }finally{el('scan').disabled=false;}
+  }
+  el('scan').onclick=()=>scan(true);
+  function search(){
+    const query=find.value.trim().toLowerCase();
+    results.replaceChildren();
+    for(const app of apps){
+      if(!app.name.toLowerCase().includes(query))continue;
+      const b=document.createElement('button');
+      b.type='button';b.textContent=app.name;b.title=app.source;
+      b.onclick=()=>choose(app);results.append(b);
+    }
+    if(!results.childElementCount)results.textContent=apps.length?'No matching apps':'No apps detected on the host';
+    results.hidden=false;
+  }
+  find.oninput=find.onfocus=find.onclick=search;
+  find.onkeydown=e=>{
+    if(e.key==='Enter'){e.preventDefault();results.firstElementChild?.click();}
+    if(e.key==='ArrowDown'){e.preventDefault();results.firstElementChild?.focus();}
+  };
+  find.parentNode.addEventListener('focusout',e=>{
+    if(!find.parentNode.contains(e.relatedTarget))results.hidden=true;
   });
-  let targets = [], drag;
-  function paint(time) {
-    if (!active) return;
-    frame = requestAnimationFrame(paint);
-    if (!profiles) return;
-    const w=canvas.clientWidth, h=canvas.clientHeight, scale=Math.min(devicePixelRatio,2);
-    if (!w || !h) return;
-    if (canvas.width!==Math.round(w*scale) || canvas.height!==Math.round(h*scale)) {
-      canvas.width=Math.round(w*scale);
-      canvas.height=Math.round(h*scale);
+  find.parentNode.addEventListener('keydown',e=>{
+    if(e.key==='Escape'){find.focus();results.hidden=true;}
+  });
+  el('use').onclick=async()=>{
+    if(!selectedApp)return;
+    const goal=el('goal'), text=(goal.value?' ':'')+selectedApp.name+' ';
+    if(goal.value.length+text.length>goal.maxLength)return toast('Task is too long','err');
+    goal.value+=text;
+    if(document.fullscreenElement===space)await document.exitFullscreen();
+    goal.focus();goal.scrollIntoView({block:'center',behavior:paused?'instant':'smooth'});
+  };
+  el('expand').hidden=!document.fullscreenEnabled;
+  el('expand').onclick=async()=>{
+    try{
+      if(document.fullscreenElement===space)await document.exitFullscreen();
+      else await space.requestFullscreen();
+    }catch(error){report(error);}
+  };
+  el('expand').innerHTML='<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M2 6V2H6M10 2H14V6M14 10V14H10M6 14H2V10"/></svg>';
+  const expandIcon=el('expand').innerHTML;
+  document.addEventListener('fullscreenchange',()=>{
+    const open=document.fullscreenElement===space;
+    el('expand').innerHTML=open?'×':expandIcon;
+    el('expand').setAttribute('aria-label',open?'Exit fullscreen':'Expand globe');
+  });
+  function changeZoom(step){
+    zoom=clamp(zoom+step,.65,1.8);
+    el('minus').disabled=zoom<=.65;el('plus').disabled=zoom>=1.8;
+    mark();
+  }
+  el('minus').onclick=()=>changeZoom(-.15);
+  el('plus').onclick=()=>changeZoom(.15);
+  function circle(x,y,r){
+    ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);
+  }
+  function fit(label,max){
+    if(ctx.measureText(label).width<=max)return label;
+    while(label.length && ctx.measureText(label+'…').width>max) label=label.slice(0,-1);
+    return label+'…';
+  }
+  function paint(time){
+    if(!active)return;
+    frame=requestAnimationFrame(paint);
+    if(!profiles || document.hidden || (!dirty&&(paused||time-last<30)))return;
+    const w=canvas.clientWidth,h=canvas.clientHeight,dpr=Math.min(devicePixelRatio,2);
+    if(!w||!h)return;
+    if(!paused&&!drag){
+      const dt=last?Math.min(.08,(time-last)/1000):0;
+      rotation+=dt*.045;elapsed+=dt;
     }
-    ctx.setTransform(scale,0,0,scale,0,0);
-    ctx.clearRect(0,0,w,h);
-    const radius=Math.min(w*.32,h*.37), cx=w/2, cy=h*.54;
-    if (!paused && !drag) rotation += .0018;
-    const cos=Math.cos(rotation), sin=Math.sin(rotation);
-    function project([x,y,z]) {
-      const depth=z*cos-x*sin, s=radius/(1-depth*.15);
-      return {x:cx+(x*cos+z*sin)*s,y:cy+y*s,z:depth};
+    last=time;dirty=false;
+    if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)){
+      canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);
     }
-    ctx.fillStyle='#56eaff';
-    points.forEach((v,i)=>{
-      const p=project(v);
-      ctx.globalAlpha=(.44+.32*p.z)*(.79+.21*Math.sin(i+time*.002));
-      const size=1.6+.7*p.z;
-      ctx.fillRect(p.x,p.y,size,size);
+    ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,w,h);
+    const cx=w*.5,cy=h*.5,R=Math.min(w*.34,h*.405),small=w<460;
+    points=drawVortex(ctx,cx,cy,R*zoom,rotation,pitch,elapsed,apps);
+    hits=[];
+    const occupied=[];
+    // Offset the two columns so seven people surround the sphere without crossing names.
+    profiles.agents.forEach((agent,i)=>{
+      const right=i%2===1, side=right?1:-1;
+      const count=Math.ceil((profiles.agents.length-(right?1:0))/2);
+      const t=((i>>1)+.5)/count-.5;
+      const a=t*2.46+.04*Math.sin(elapsed*.3+i);
+      const x=cx+side*R*.93*Math.cos(a),y=cy+R*.93*Math.sin(a);
+      const busy=runs.some(r=>r.role===agent.id&&r.status==='running');
+      const color=busy?'#63ffc4':i===selected?'#ffcd86':'#d8c8ff';
+      ctx.font='600 '+(small?11:12)+'px system-ui';
+      const label=fit(agent.name,Math.min(146,w*.245)),width=ctx.measureText(label).width+12;
+      const lx=right?w-width-6:6,ly=cy+h*t*1.12;
+      ctx.strokeStyle=color+'9f';ctx.lineWidth=1;
+      ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+side*9,y);
+      ctx.lineTo(right?lx:lx+width,ly);ctx.stroke();
+      ctx.save();ctx.translate(x,y);ctx.rotate(Math.PI/4);
+      ctx.fillStyle=color;ctx.shadowBlur=11;ctx.shadowColor=color;
+      ctx.fillRect(-3,-3,6,6);ctx.shadowBlur=0;
+      const size=(i===selected?7:5.5)+(busy?1.5*Math.sin(elapsed*3):0);
+      ctx.strokeStyle=color;ctx.strokeRect(-size,-size,2*size,2*size);ctx.restore();
+      ctx.fillStyle='#060c20ed';ctx.beginPath();ctx.roundRect(lx,ly-11,width,22,6);ctx.fill();
+      if(selected===i){ctx.strokeStyle=color+'99';ctx.stroke();}
+      ctx.fillStyle=color;ctx.textAlign='center';ctx.textBaseline='middle';
+      ctx.fillText(label,lx+width/2,ly);
+      hits.push({i,x,y,lx,ly,width});
+      occupied.push([lx-4,ly-15,lx+width+4,ly+15],[x-11,y-11,x+11,y+11]);
     });
-    ctx.globalAlpha=1;
-    targets=profiles.agents.map((agent,i)=>{
-      const angle=i*Math.PI*2/profiles.agents.length + rotation*.24;
-      const z=Math.sin(angle*2+rotation)*.5;
-      return {x:cx+Math.cos(angle)*radius*1.12,y:cy+Math.sin(angle)*radius*.95,z,agent,i};
-    });
-    ctx.strokeStyle='#56cdff55';
-    for (const p of targets) {
-      ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(cx,cy);ctx.stroke();
-      const next=targets[(p.i+2)%targets.length];
-      ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(next.x,next.y);ctx.stroke();
-    }
-    for (const p of [...targets,{x:cx,y:cy,i:-1,agent:{name:'YOU'}}]) {
-      const busy=runs.some(r=>r.role===p.agent.id && r.status==='running');
-      const color=busy?'#48ffc2':p.i===selected?'#ffd18a':p.i===-1?'#ffffff':'#56dcff';
-      const size=p.i===selected||p.i===-1?9:5+p.z*2;
-      ctx.shadowBlur=18;ctx.shadowColor=color;ctx.fillStyle=color;
-      ctx.beginPath();ctx.arc(p.x,p.y,size,0,Math.PI*2);ctx.fill();ctx.shadowBlur=0;
-      ctx.strokeStyle=color;ctx.beginPath();ctx.arc(p.x,p.y,size+5+(busy?3*Math.sin(time*.004):0),0,Math.PI*2);ctx.stroke();
-      ctx.font='600 11px system-ui';ctx.textAlign='center';
-      const label=p.agent.name.slice(0,16), width=ctx.measureText(label).width+14;
-      const x=Math.max(width/2,Math.min(w-width/2,p.x));
-      ctx.fillStyle='#041120ec';ctx.fillRect(x-width/2,p.y+15,width,19);
-      ctx.fillStyle=color;ctx.fillText(label,x,p.y+28);
+    const pin=points.find(p=>p.app.id===selectedApp?.id);
+    const over=points.find(p=>p.app.id===hover?.id);
+    let visible=0;
+    ctx.font='500 '+(small?10:11)+'px system-ui';
+    const spread=[];
+    const stride=Math.ceil(points.length/12);
+    for(let j=0;j<stride;j++)for(let i=j;i<points.length;i+=stride)spread.push(points[i]);
+    for(const p of [over,pin,...spread]){
+      if(!p || (over===pin&&p===pin&&visible))continue;
+      const focus=p===over||p===pin;
+      if(!focus&&(p.z<.38||visible>=(small?3:6)))continue;
+      if(p.x<1||p.y<1||p.x>w||p.y>h)continue;
+      if(p.labeled)continue;
+      const label=fit(p.app.name,small?88:132),width=ctx.measureText(label).width+12;
+      for(const dy of [-20,20,-42,42]){
+        const x=clamp(p.x-width/2,4,w-width-4),y=p.y+dy;
+        if(y<12||y>h-12||occupied.some(([l,b,r,t])=>x<r&&x+width>l&&y+10>b&&y-10<t))continue;
+        ctx.strokeStyle=focus?'#acffff':'#7beaff91';
+        ctx.beginPath();ctx.moveTo(p.x,p.y);ctx.lineTo(p.x,y);ctx.stroke();
+        ctx.beginPath();ctx.roundRect(x,y-9,width,18,5);ctx.fillStyle='#041021ed';ctx.fill();
+        if(focus)ctx.stroke();
+        ctx.fillStyle=focus?'#fff':'#a8e8fb';ctx.fillText(label,x+width/2,y);
+        occupied.push([x-5,y-14,x+width+5,y+14]);
+        hits.push({app:p.app,lx:x,ly:y,width});visible++;p.labeled=true;break;
+      }
+      if(focus){circle(p.x,p.y,7);ctx.strokeStyle='#89ffff';ctx.stroke();}
+      if(visible>=(small?3:6))break;
     }
   }
-  canvas.onpointerdown=e=>{drag={x:e.clientX,angle:rotation};canvas.setPointerCapture(e.pointerId);};
-  canvas.onpointermove=e=>{if(drag) rotation=drag.angle+(e.clientX-drag.x)*.009;};
-  canvas.onpointercancel=()=>{drag=null;};
-  canvas.onpointerup=e=>{
-    if(drag && Math.abs(e.clientX-drag.x)<6) {
-      const hit=targets.find(p=>Math.hypot(p.x-e.offsetX,p.y-e.offsetY)<23);
-      if(hit) select(hit.i);
+  function hit(e){
+    const x=e.offsetX,y=e.offsetY;
+    const label=hits.find(p=>Math.abs(x-p.lx-p.width/2)<p.width/2+2&&Math.abs(y-p.ly)<12);
+    if(label)return label;
+    let best=e.pointerType==='touch'?16:10,result;
+    for(const p of points){
+      const d=Math.hypot(x-p.x,y-p.y);
+      if(d<best){result=p;best=d;}
     }
-    drag=null;
+    return hits.find(p=>p.i!==undefined&&Math.hypot(x-p.x,y-p.y)<11)||result;
+  }
+  canvas.onpointerdown=e=>{
+    drag={x:e.clientX,y:e.clientY,rotation,pitch,hit:hit(e),id:e.pointerId};
+    canvas.setPointerCapture(e.pointerId);
   };
-  function pauseLabel(){ el('pause').textContent=paused?'Rotate':'Pause rotation'; }
-  el('pause').onclick=()=>{paused=!paused;pauseLabel();};
+  canvas.onpointermove=e=>{
+    if(!drag){
+      const p=hit(e);hover=p?.app;canvas.style.cursor=p?'pointer':'grab';mark();return;
+    }
+    if(drag.id!==e.pointerId)return;
+    rotation=drag.rotation+(e.clientX-drag.x)*.008;
+    pitch=clamp(drag.pitch-(e.clientY-drag.y)*.008,-1.55,1.55);mark();
+  };
+  canvas.onpointerleave=()=>{hover=null;mark();};
+  canvas.onpointercancel=()=>{drag=null;mark();};
+  canvas.onpointerup=e=>{
+    if(!drag||drag.id!==e.pointerId)return;
+    if(Math.hypot(e.clientX-drag.x,e.clientY-drag.y)<6){
+      const p=drag.hit;
+      if(p?.i!==undefined){
+        select(p.i);choose(null);
+        const a=profiles.agents[p.i];
+        el('info').textContent=a.name+' · '+a.id+' · '+(a.isolated?'Private computer':'Shared host');
+      }else choose(p?.app);
+    }
+    drag=null;mark();
+  };
+  function pauseLabel(){el('pause').textContent=paused?'Rotate':'Pause';}
+  el('pause').onclick=()=>{paused=!paused;pauseLabel();mark();};
   pauseLabel();
   function options(target, fallback, value) {
     target.replaceChildren(new Option(fallback,''));
@@ -88,7 +227,7 @@ function createTeamRoom(api, toast) {
   }
   el('machine').onchange=limits;
   function select(index) {
-    selected=index;
+    selected=index;mark();
     const agent=profiles.agents[index];
     el('name').value=agent.name;
     options(el('engine'),'Use default',agent.engine);
@@ -202,7 +341,7 @@ function createTeamRoom(api, toast) {
   function conversation(){
     const next=JSON.stringify(runs);
     if (signature===next) return;
-    signature=next;
+    signature=next;mark();
     const thread=el('thread');
     const end=thread.scrollHeight-thread.scrollTop-thread.clientHeight<50;
     thread.replaceChildren();
@@ -245,10 +384,11 @@ function createTeamRoom(api, toast) {
       const data=await api('/rudra/api/workspaces');
       const project=el('project'), value=preferred||project.value;
       project.replaceChildren(...data.workspaces.map(w=>new Option(w.name,w.id)));
+      if(!data.workspaces.length) project.add(new Option('No workspace yet',''));
       if(data.workspaces.some(w=>w.id===value)) project.value=value;
       allRuns=data.runs;
       filter();
-      el('count').textContent=data.active+' ACTIVE / '+data.slots+' SLOTS';
+      el('count').textContent=data.active+' active / '+data.slots+(data.slots===1?' slot':' slots');
       el('live').textContent=data.worker_ready?'Worker available':'Worker offline';
       el('send').disabled=!data.worker_ready||!project.value;
       el('feedback').textContent=data.worker_ready?'':'Enable the workspace worker on the host and sign in to a supported CLI.';
@@ -275,6 +415,7 @@ function createTeamRoom(api, toast) {
     active=enabled;clearInterval(timer);cancelAnimationFrame(frame);
     if(!enabled){speechSequence++;player?.pause();listening?.stop();speech?.cancel();return;}
     loaded=false;signature='';
+    scan();mark();last=0;
     loadProfiles().catch(report);
     refresh();
     timer=setInterval(()=>refresh(),2000);
